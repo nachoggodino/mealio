@@ -5,9 +5,28 @@ services:
       - "${MEALIO_BIND:-127.0.0.1}:${MEALIO_PORT:-8000}:8000"
     environment:
       MEALIO_DB: /data/mealio.sqlite3
+    volumes:
+      - mealio-data:/data
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+  telegram:
+    build: .
+    profiles: ["telegram"]
+    command: ["python","-m","app.notifications"]
+    healthcheck:
+      disable: true
+    depends_on:
+      mealio:
+        condition: service_healthy
+    environment:
+      MEALIO_DB: /data/mealio.sqlite3
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
       TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
-      TELEGRAM_TIME: "${TELEGRAM_TIME:-21:00}"
+      TELEGRAM_DINNER_TIME: "${TELEGRAM_DINNER_TIME:-17:00}"
+      TELEGRAM_LUNCH_TIME: "${TELEGRAM_LUNCH_TIME:-17:00}"
     volumes:
       - mealio-data:/data
     restart: unless-stopped

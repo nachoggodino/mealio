@@ -20,19 +20,19 @@ La imagen base es multi-arquitectura. CI comprueba linux/arm64 por emulación; u
 ## Funcionalidad
 
 - Menú diario, semanal y tres semanas. La vista inicial depende de tamaño y orientación. Las semanas comienzan el lunes; los bloques son intervalos móviles de 21 días, no ciclos fijos anuales.
-- Catálogo de platos/eventos con etiquetas, turno preferido e ingredientes y horas de descongelación.
-- Planes reutilizables de 14 o 42 asignaciones. Los platos pueden repetirse, el algoritmo respeta los turnos y los comodines, y minimiza repeticiones en días consecutivos mediante intentos aleatorios. Si no encuentra una solución sin repeticiones, avisa; no garantiza encontrar el óptimo global.
+- Catálogo de platos/eventos con etiquetas, turno preferido e ingredientes marcados para descongelar.
+- Planes reutilizables de 14 o 42 asignaciones. Los platos pueden repetirse, el algoritmo respeta los turnos y los comodines, y optimiza las preferencias de día de la semana, fin de semana y primeros días del plan mediante asignación de coste mínimo; después reduce las repeticiones de forma heurística. Los planes pueden ser parciales e iniciar cualquier día. En modo sobrescribir se limpia todo el intervalo, incluidos huecos sin asignación.
 - Las selecciones incompatibles se rechazan con un error. Se previsualiza antes de aplicar y se puede regenerar. El modo rellenar conserva exactamente los huecos ocupados, no redistribuye los platos descartados.
-- El modo mover permite arrastrar (Pointer Events) o tocar origen/destino. Los cambios manuales no están limitados por el turno preferido.
+- El modo mover permite tocar origen y destino, incluso huecos vacíos. Los cambios manuales no están limitados por el turno preferido.
 - No se permite eliminar platos referenciados por menús o planes. Primero hay que quitar esas referencias. Editar un plato cambia su presentación también en el histórico.
 - Tema según preferencias del sistema. View Transitions cuando el navegador las soporta; fallback a diálogo nativo.
 - Sin datos de ejemplo en producción.
 
 ## Telegram
 
-Crea un bot con BotFather, inicia una conversación con él y obtiene el identificador de tu chat. Configura TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID y opcionalmente TELEGRAM_TIME (HH:MM) en .env. Reinicia con docker compose up -d.
+Configura TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID en .env; las horas locales TELEGRAM_DINNER_TIME y TELEGRAM_LUNCH_TIME (por defecto ambas 17:00) controlan respectivamente la cena de hoy y la comida de mañana. El bot se ejecuta en un contenedor separado: docker compose --profile telegram up -d --build. Sin ese perfil no se arranca el bot.
 
-El scheduler interno usa Europe/Madrid y envía el menú de mañana y los ingredientes marcados para descongelar a las 21:00 por defecto. Si falla, reintenta cada minuto hasta medianoche. Guarda el día notificado en SQLite; después de reiniciar no debería repetir un envío registrado. Un fallo entre el envío a Telegram y el commit puede causar duplicación: no hay exactamente-una-vez entre sistemas externos. No hay recordatorio matutino ni cálculo de alertas anticipadas para descongelaciones de más de una noche. El envío se desactiva sin credenciales. Mantén un solo proceso de servidor.
+El bot avisa si hay ingredientes marcados para descongelar, permite confirmar cada aviso mediante un botón, y reenvía cada hora hasta confirmación (incluso después de medianoche). Si cambia o desaparece el plato/ingrediente, el aviso previo se invalida. SQLite conserva las confirmaciones, la última hora de envío y el offset de Telegram. Utiliza un único bot por base de datos. No hay garantía exactamente-una-vez si falla el proceso entre el envío y su registro. No se envían notificaciones reales desde la demo.
 
 ## Desarrollo y pruebas
 
@@ -54,3 +54,7 @@ CI: pruebas unitarias del reparto y notificaciones, integración API/SQLite, sin
 ## Backups
 
 Para una copia consistente en frío, para el contenedor (docker compose stop), realiza una copia del volumen mealio-data y vuelve a arrancar (docker compose start). No copies solo el fichero SQLite mientras hay escrituras activas; utiliza la API de backup de SQLite si necesitas una copia online.
+
+## Retención y demo
+
+El calendario conserva como máximo seis meses naturales anteriores y posteriores a hoy (Europe/Madrid). Se limpia al iniciar, cada hora y al consultar el menú; no admite nuevas asignaciones fuera de ese intervalo. La migración elimina la columna antigua de horas de descongelación; realiza un backup antes de actualizar una instalación existente. La demo conserva los datos en localStorage y no utiliza Telegram.
