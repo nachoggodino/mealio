@@ -248,3 +248,23 @@ dialog[open]{animation:expand .18s ease-out}
 }
 @media(max-width:350px){nav button span{font-size:.7rem}nav button{padding:.3rem}.segmented .icon{display:none}.move-switch>.icon{display:none}.brand{font-size:1.2rem}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Touch selection and stronger event identity. Keep keyboard focus visible. */
+*{-webkit-tap-highlight-color:transparent}
+button{touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.cell.moving{touch-action:manipulation;cursor:pointer}
+.cell.selected{outline:3px solid var(--primary);outline-offset:-3px;box-shadow:0 0 0 2px var(--primary)}
+.cell.event{border:2px solid var(--event-ink);border-left-width:4px;background:repeating-linear-gradient(135deg,var(--event-bg) 0 7px,color-mix(in srgb,var(--event-bg),var(--event-ink) 9%) 7px 10px)}
+.ingredient-form{grid-template-columns:minmax(0,1fr) auto 36px}
+.frost-switch .switch-track{width:45px;height:24px;position:relative;padding:3px;color:var(--blue)}
+.frost-switch .switch-track::after{width:18px;height:18px}
+.frost-switch .switch-track .icon{position:absolute;left:25px;width:15px;height:15px;z-index:1}
+.frost-switch input:checked+.switch-track{background:var(--blue);color:var(--surface)}
+.frost-switch input:checked+.switch-track::after{transform:translateX(21px)}
+.frost-switch input:checked+.switch-track .icon{left:5px}
+.rules{display:grid;gap:.45rem;background:var(--bg);padding:.55rem;border-radius:8px}
+.weekday-choices{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.weekday-choices button{padding:0;min-height:32px}
+.weekday-choices button.active{background:var(--primary);color:var(--on-primary);border-color:transparent}
+.rule-toggle{display:flex;align-items:center;gap:.4rem}
+.rule-toggle input{accent-color:var(--primary)}

@@ -14,34 +14,31 @@
   const shuffle = a => {for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
   function allocate(state, ids, kind, start){
     const days=kind==='week'?7:kind==='triweek'?21:fail('Duración inválida');
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||date(start).getDay()!==1)fail('El plan debe empezar en lunes');
-    if(ids.length!==days*2)fail('Se necesitan exactamente '+days*2+' platos');
-    const groups={lunch:[],dinner:[],any:[]};
-    for(const id of ids){const d=requireItem(state.dishes,id);groups[d.default_slot].push(d.id)}
-    if(slots.some(s=>groups[s].length>days))fail('Demasiadas comidas o cenas');
-    let best=null;
-    for(let n=0;n<160;n++){
-      const pool=copy(groups);shuffle(pool.any);
-      for(const s of slots)while(pool[s].length<days)pool[s].push(pool.any.pop());
-      const items=[];let previous=new Set(),repetitions=0;
-      for(let d=0;d<days;d++){
-        const current=new Set();
-        for(const s of slots){
-          const a=pool[s];let candidates=a.filter(id=>!previous.has(id)&&!current.has(id));
-          if(!candidates.length)candidates=a.filter(id=>!previous.has(id));
-          if(!candidates.length)candidates=a;
-          const counts=new Map();for(const id of a)counts.set(id,(counts.get(id)||0)+1);
-          const max=Math.max(...candidates.map(id=>counts.get(id)));
-          const id=shuffle([...new Set(candidates.filter(id=>counts.get(id)===max))])[0];
-          a.splice(a.indexOf(id),1);repetitions+=Number(previous.has(id))+Number(current.has(id));current.add(id);
-          items.push({date:add(start,d),slot:s,dish_id:id});
-        }
-        previous=current;
-      }
-      if(!best||repetitions<best.repetitions)best={items,repetitions};
-      if(!repetitions)break;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||key(date(start))!==start)fail('Fecha inválida');
+    const dishes=ids.map(id=>requireItem(state.dishes,id));
+    if(ids.length>days*2||slots.some(s=>dishes.filter(d=>d.default_slot===s).length>days))fail('Demasiados platos para los huecos');
+    const cells=Array.from({length:days},(_,n)=>slots.map(slot=>({date:add(start,n),slot,n}))).flat();
+    const rows=[...dishes,...Array(cells.length-dishes.length).fill(null)];
+    const costs=rows.map(d=>cells.map(c=>{if(!d)return 0;if(!['any',c.slot].includes(d.default_slot))return 1000000;const r=d.rules||{},weekday=(date(c.date).getDay()+6)%7;return Number(!!r.weekdays?.length&&!r.weekdays.includes(weekday))+Number(!!r.weekend&&weekday<5)+Number(!!r.first_days&&c.n>=r.first_days)}));
+    function hungarian(cost){
+      const n=cost.length,u=Array(n+1).fill(0),v=u.slice(),p=u.slice(),way=u.slice();
+      for(let i=1;i<=n;i++){p[0]=i;let j0=0;const dist=Array(n+1).fill(Infinity),used=Array(n+1).fill(false);
+        do{used[j0]=true;const i0=p[j0];let delta=Infinity,j1=0;
+          for(let j=1;j<=n;j++)if(!used[j]){const cur=cost[i0-1][j-1]-u[i0]-v[j];if(cur<dist[j]){dist[j]=cur;way[j]=j0}if(dist[j]<delta){delta=dist[j];j1=j}}
+          for(let j=0;j<=n;j++){if(used[j]){u[p[j]]+=delta;v[j]-=delta}else dist[j]-=delta}j0=j1;
+        }while(p[j0]!==0);
+        do{const j1=way[j0];p[j0]=p[j1];j0=j1}while(j0);
+      }return p.slice(1).map(r=>r-1)
     }
-    return best;
+    function score(a){let rules=0,repetitions=0,previous=new Set(),current=new Set();a.forEach((r,j)=>{if(j%2===0){previous=current;current=new Set()}rules+=costs[r][j];if(rows[r]){const id=rows[r].id;repetitions+=Number(previous.has(id))+Number(current.has(id));current.add(id)}});return {rules,repetitions}}
+    let best=null,quality=null;
+    for(let n=0;n<24;n++){
+      const a=hungarian(costs.map(row=>row.map(c=>c*1000+Math.floor(Math.random()*20))));let q=score(a);
+      for(let k=0;k<100&&q.repetitions;k++){const x=Math.floor(Math.random()*a.length),y=Math.floor(Math.random()*a.length);[a[x],a[y]]=[a[y],a[x]];const next=score(a);if(next.rules===q.rules&&next.repetitions<=q.repetitions)q=next;else [a[x],a[y]]=[a[y],a[x]]}
+      if(!quality||q.rules<quality.rules||q.rules===quality.rules&&q.repetitions<quality.repetitions){best=a;quality=q}if(!quality.repetitions)break
+    }
+    if(quality.rules>=1000000)fail('No hay suficientes huecos compatibles');
+    return {items:best.flatMap((r,j)=>rows[r]?[{date:cells[j].date,slot:cells[j].slot,dish_id:rows[r].id}]:[]),repetitions:quality.repetitions,rule_violations:quality.rules};
   }
   function seed(){
     const records=[
@@ -54,16 +51,19 @@
       ['Merluza con patatas','dinner','Pescado','Merluza',12],['Sándwich de aguacate','dinner','Rápido'],
       ['Comer fuera','any',''],['Cena con amigos','any','']
     ];
-    const dishes=records.map(([name,default_slot,tag,ingredient,hours],i)=>({id:i+1,name,kind:i>=14?'event':'meal',default_slot,tags:tag?[tag]:[],ingredients:ingredient?[{id:1,name:ingredient,defrost_hours:hours,needs_defrost:true}]:[]}));
+    const dishes=records.map(([name,default_slot,tag,ingredient,hours],i)=>({id:i+1,name,kind:i>=14?'event':'meal',default_slot,rules:{weekdays:[],weekend:false,first_days:null},tags:tag?[tag]:[],ingredients:ingredient?[{id:1,name:ingredient,needs_defrost:true}]:[]}));
     const ids=dishes.slice(0,14).map(d=>d.id);
     const plans=[{id:1,name:'Semana de clásicos',kind:'week',dish_ids:ids},{id:2,name:'Menú de tres semanas',kind:'triweek',dish_ids:[...ids,...ids,...ids.slice(0,12),15,16]}];
     const state={dishes,plans,menu:[]};
     state.menu=allocate(state,plans[1].dish_ids,'triweek',monday(today())).items;
     return state;
   }
-  function load(){const saved=localStorage.getItem(KEY);if(saved)return JSON.parse(saved);const s=seed();save(s);return s}
+  function monthShift(s,n){const d=date(s),day=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+n);const end=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();d.setDate(Math.min(day,end));return key(d)}
+  function windowCheck(a,b=a){if(a<monthShift(today(),-6)||b>monthShift(today(),6))fail('El calendario admite seis meses anteriores y posteriores a hoy')}
+  function load(){const saved=localStorage.getItem(KEY);if(saved){const s=JSON.parse(saved);for(const d of s.dishes){d.rules={weekdays:[],weekend:false,first_days:null,...d.rules};for(const i of d.ingredients)delete i.defrost_hours}const low=monthShift(today(),-6),high=monthShift(today(),6);s.menu=s.menu.filter(i=>i.date>=low&&i.date<=high);save(s);return s}const s=seed();save(s);return s}
   function save(s){localStorage.setItem(KEY,JSON.stringify(s))}
   function setCell(s,day,slot,id){
+    windowCheck(day);
     if(!slots.includes(slot))fail('Turno inválido');
     if(id!==null)requireItem(s.dishes,id);
     s.menu=s.menu.filter(x=>x.date!==day||x.slot!==slot);
@@ -91,9 +91,11 @@
       if(id==='generate')return allocate(s,body.dish_ids,body.kind,body.start);
       if(action==='apply'){
         const p=requireItem(s.plans,id),days=p.kind==='week'?7:21;
-        if(!['fill','overwrite'].includes(body.mode)||date(body.start).getDay()!==1||body.items.length!==days*2||tally(body.items.map(i=>i.dish_id))!==tally(p.dish_ids))fail('Previsualización inválida');
+        if(!['fill','overwrite'].includes(body.mode)||body.items.length>days*2||tally(body.items.map(i=>i.dish_id))!==tally(p.dish_ids))fail('Previsualización inválida');
         const expected=new Set(Array.from({length:days},(_,n)=>slots.map(slot=>add(body.start,n)+slot)).flat());
         for(const i of body.items){if(!expected.delete(i.date+i.slot)||!['any',i.slot].includes(requireItem(s.dishes,i.dish_id).default_slot))fail('Previsualización inválida')}
+        windowCheck(body.start,add(body.start,days-1));
+        if(body.mode==='overwrite')s.menu=s.menu.filter(i=>i.date<body.start||i.date>add(body.start,days-1));
         let applied=0;
         for(const i of body.items){if(body.mode==='fill'&&s.menu.some(x=>x.date===i.date&&x.slot===i.slot))continue;setCell(s,i.date,i.slot,i.dish_id);applied++}
         result={applied};
