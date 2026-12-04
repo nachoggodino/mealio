@@ -1,0 +1,29 @@
+name: Screenshots
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - scripts/screenshots.py
+      - .github/workflows/screenshots.yml
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt playwright==1.51.0
+      - run: python scripts/vendor_alpine.py
+      - run: |
+          MEALIO_DB=/tmp/mealio-preview.sqlite3 uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/mealio.log 2>&1 &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8000/health && break; sleep 1; done
+          python scripts/screenshots.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mealio-screenshots
+          path: screenshots/
+          if-no-files-found: error
