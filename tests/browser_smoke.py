@@ -13,6 +13,8 @@ def main():
             page.on("pageerror",lambda e: errors.append(str(e)))
             page.goto(URL)
             expect(page.locator(".calendar")).to_have_class("calendar "+view)
+            assert page.get_by_role("heading",name="Tu menú",exact=True).count()==0
+            expect(page.get_by_role("button",name="↔ Mover")).to_have_attribute("aria-pressed","false")
             expect(page.locator(".calendar .cell")).to_have_count(42 if view=="triweek" else 14)
             page.get_by_role("button",name="3 semanas",exact=True).click()
             expect(page.locator(".calendar .cell")).to_have_count(42)
@@ -33,6 +35,7 @@ def main():
             dialog.get_by_role("button",name="Guardar",exact=True).click()
             expect(page.locator(".calendar .cell").first).to_have_attribute("title",name)
             page.get_by_role("button",name="↔ Mover").click()
+            expect(page.get_by_role("button",name="↔ Mover")).to_have_attribute("aria-pressed","true")
             page.locator(".calendar .cell").first.click()
             page.locator(".calendar .cell").last.click()
             expect(page.locator(".calendar .cell").last).to_have_attribute("title",name)

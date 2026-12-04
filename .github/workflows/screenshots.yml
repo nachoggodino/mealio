@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'app/static/**'
       - scripts/screenshots.py
       - .github/workflows/screenshots.yml
 permissions:
