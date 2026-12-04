@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#496b50"><title>Mealio · Tu menú</title>
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/app.js"></script><script defer src="/static/alpine.min.js"></script>
+</head>
+<body x-data="mealio" x-init="init()" x-cloak>
+<header class="top">
+  <a class="brand" href="/" @click.prevent="go('default')"><span class="logo">m.</span> mealio</a>
+  <nav aria-label="Navegación principal"><button :class="{active: page==='calendar'}" @click="page='calendar'">Menú</button><button :class="{active: page==='dishes'}" @click="page='dishes'">Platos</button><button :class="{active: page==='plans'}" @click="page='plans'">Planes</button></nav>
+</header>
+<main>
+<p class="notice error" role="alert" x-show="error" x-text="error"></p>
+<p class="notice success" role="status" x-show="message" x-text="message"></p>
+<section x-show="page==='calendar'">
+  <div class="heading"><div><p class="eyebrow">TU MESA, SIN PRISAS</p><h1>Tu menú</h1><p class="muted" x-text="rangeLabel"></p></div><button class="primary" @click="go('default')">Hoy</button></div>
+  <div class="toolbar">
+    <div class="segmented" aria-label="Vista"><button :class="{active:view==='day'}" @click="go('day',anchor)">Día</button><button :class="{active:view==='week'}" @click="go('week',anchor)">Semana</button><button :class="{active:view==='triweek'}" @click="go('triweek',anchor)">3 semanas</button></div>
+    <div class="controls"><button aria-label="Anterior" @click="shift(-1)">‹</button><button aria-label="Siguiente" @click="shift(1)">›</button><button :aria-pressed="moving" :class="{active:moving}" @click="moving=!moving; selected=null">↔ Mover</button></div>
+  </div>
+  <p class="muted" x-show="moving">Arrastra un plato o toca el origen y el destino para intercambiarlos.</p>
+  <div :class="'calendar '+view">
+    <template x-for="(week, wi) in weeks" :key="week[0]">
+      <section class="week">
+        <h2 x-show="view==='triweek'" x-text="'Semana '+isoWeek(week[0])"></h2>
+        <div class="days">
+          <template x-for="day in week" :key="day">
+            <article class="day" :class="{today:day===today}">
+              <button class="day-label" @click="go('day',day)"><span x-text="format(day,{weekday:'short'})"></span><strong x-text="Number(day.slice(-2))"></strong></button>
+              <template x-for="slot in slots" :key="slot">
+                <button class="cell" :class="cellClass(day,slot)" :data-day="day" :data-slot="slot" :title="dishAt(day,slot)?.name || 'Sin asignar'" :aria-label="slotLabel(slot)+': '+(dishAt(day,slot)?.name || 'Sin asignar')" @pointerdown="pointerStart($event,day,slot)" @pointerup="pointerEnd($event)" @pointercancel="drag=null" @click="cellClick(day,slot)">
+                  <span class="slot" x-text="slotLabel(slot)"></span><span class="dish-name" x-text="dishAt(day,slot)?.name || 'Añadir plato'"></span><span class="initial" x-text="dishAt(day,slot)?.name?.slice(0,2).toUpperCase() || '+'"></span>
+                  <span class="frost" x-show="dishAt(day,slot)?.ingredients.some(i=>i.needs_defrost)">❄</span>
+                </button>
+              </template>
+            </article>
+          </template>
+        </div>
+      </section>
+    </template>
+  </div>
+  <section class="panel" x-show="view==='day'">
+    <h2>Preparación</h2>
+    <template x-for="slot in slots" :key="slot"><div><h3 x-text="slotLabel(slot)"></h3><p class="muted" x-show="!(dishAt(anchor,slot)?.ingredients.length)">Sin ingredientes registrados.</p><template x-for="i in (dishAt(anchor,slot)?.ingredients || [])" :key="i.id"><div class="ingredient"><span x-text="i.name"></span><span x-text="i.needs_defrost?'❄ '+i.defrost_hours+' h':'Sin descongelar'"></span></div></template></div></template>
+  </section>
+</section>
+<section x-show="page==='dishes'">
+  <div class="heading"><div><p class="eyebrow">TU RECETARIO</p><h1>Platos y eventos</h1></div><button class="primary" @click="editDish()">+ Nuevo</button></div>
+  <input type="search" placeholder="Buscar plato o etiqueta" x-model="search" aria-label="Buscar platos">
+  <div class="catalog"><template x-for="d in filteredDishes" :key="d.id"><article class="panel entry"><div><h3 x-text="d.name"></h3><p class="muted" x-text="(d.kind==='event'?'Evento':'Plato')+' · '+slotLabel(d.default_slot)"></p><span class="tag" x-text="d.tags.join(' · ')" x-show="d.tags.length"></span></div><button @click="editDish(d)">Editar</button></article></template></div>
+  <p class="muted" x-show="!filteredDishes.length">Todavía no hay platos que mostrar.</p>
+</section>
+<section x-show="page==='plans'">
+  <div class="heading"><div><p class="eyebrow">ORGANIZA TUS SEMANAS</p><h1>Planes</h1></div><button class="primary" @click="editPlan()">+ Nuevo</button></div>
+  <div class="catalog"><template x-for="p in plans" :key="p.id"><article class="panel entry"><div><h3 x-text="p.name"></h3><p class="muted" x-text="p.kind==='week'?'1 semana · 14 platos':'3 semanas · 42 platos'"></p></div><div class="controls"><button @click="editPlan(p)">Editar</button><button class="primary" @click="openApply(p)">Aplicar</button></div></article></template></div>
+  <p class="muted" x-show="!plans.length">Crea un plan reutilizable para organizar tus comidas.</p>
+</section>
+</main>
+<dialog x-ref="cellDialog" @close="dialogError=''"><form @submit.prevent="saveCell()">
+  <div class="dialog-heading"><h2 x-text="slotLabel(cell.slot)+' · '+format(cell.date,{day:'numeric',month:'long'})"></h2><button type="button" aria-label="Cerrar" @click="$refs.cellDialog.close()">×</button></div>
+  <label>Plato o evento<select x-model="cell.dish_id"><option value="">Sin asignar</option><template x-for="d in dishes" :key="d.id"><option :value="d.id" x-text="d.name"></option></template></select></label>
+  <p class="muted" x-show="cell.dish_id && !dishes.length">Crea primero un plato.</p>
+  <template x-for="i in (dishes.find(d=>d.id===Number(cell.dish_id))?.ingredients || [])" :key="i.id"><div class="ingredient"><span x-text="i.name"></span><span x-text="i.needs_defrost?'❄ '+i.defrost_hours+' h':''"></span></div></template>
+  <p class="error" role="alert" x-text="dialogError"></p><button class="primary" type="submit">Guardar</button>
+</form></dialog>
+<dialog x-ref="dishDialog" @close="dialogError=''"><form @submit.prevent="saveDish()">
+  <div class="dialog-heading"><h2 x-text="dishForm.id?'Editar plato':'Nuevo plato'"></h2><button type="button" @click="$refs.dishDialog.close()" aria-label="Cerrar">×</button></div>
+  <label>Nombre<input required maxlength="120" x-model="dishForm.name"></label>
+  <div class="form-grid"><label>Tipo<select x-model="dishForm.kind"><option value="meal">Plato</option><option value="event">Evento</option></select></label><label>Turno habitual<select x-model="dishForm.default_slot"><option value="any">Cualquiera</option><option value="lunch">Comida</option><option value="dinner">Cena</option></select></label></div>
+  <label>Etiquetas (separadas por comas)<input x-model="dishForm.tagText"></label>
+  <section x-show="dishForm.kind==='meal'"><div class="entry"><h3>Ingredientes</h3><button type="button" @click="dishForm.ingredients.push({name:'',needs_defrost:false,defrost_hours:0})">+ Añadir</button></div>
+  <template x-for="(i,index) in dishForm.ingredients" :key="index"><div class="ingredient-form"><input aria-label="Ingrediente" placeholder="Ingrediente" x-model="i.name" :required="dishForm.kind==='meal'"><label class="inline"><input type="checkbox" x-model="i.needs_defrost"> Descongelar</label><input aria-label="Horas de descongelación" type="number" min="0" max="168" x-model.number="i.defrost_hours" :disabled="!i.needs_defrost"><button type="button" aria-label="Quitar ingrediente" @click="dishForm.ingredients.splice(index,1)">×</button></div></template></section>
+  <p class="error" role="alert" x-text="dialogError"></p><div class="controls"><button type="button" class="danger" x-show="dishForm.id" @click="deleteDish()">Eliminar</button><button class="primary" type="submit">Guardar</button></div>
+</form></dialog>
+<dialog x-ref="planDialog" @close="dialogError=''"><form @submit.prevent="savePlan()">
+  <div class="dialog-heading"><h2 x-text="planForm.id?'Editar plan':'Nuevo plan'"></h2><button type="button" @click="$refs.planDialog.close()" aria-label="Cerrar">×</button></div>
+  <label>Nombre<input required x-model="planForm.name"></label><label>Duración<select x-model="planForm.kind"><option value="week">1 semana</option><option value="triweek">3 semanas</option></select></label>
+  <div class="counter" :class="{valid:planValid}"><strong x-text="planForm.dish_ids.length+' / '+capacity"></strong><span x-text="'Comidas '+counts.lunch+' / '+capacity/2+' · Cenas '+counts.dinner+' / '+capacity/2+' · Libres '+counts.any"></span></div>
+  <template x-for="d in dishes" :key="d.id"><div class="entry count-row"><div><span x-text="d.name"></span><small class="muted" x-text="slotLabel(d.default_slot)"></small></div><div class="controls"><button type="button" :aria-label="'Quitar '+d.name" :disabled="!count(d.id)" @click="removeOne(d.id)">−</button><span x-text="count(d.id)"></span><button type="button" :aria-label="'Añadir '+d.name" :disabled="planForm.dish_ids.length>=capacity" @click="planForm.dish_ids.push(d.id)">+</button></div></div></template>
+  <p class="error" role="alert" x-text="dialogError"></p><div class="controls"><button type="button" class="danger" x-show="planForm.id" @click="deletePlan()">Eliminar</button><button type="submit" class="primary" :disabled="!planValid">Guardar</button></div>
+</form></dialog>
+<dialog x-ref="applyDialog" @close="dialogError=''"><form @submit.prevent="applyPlan()">
+  <div class="dialog-heading"><h2 x-text="applying?.name || 'Aplicar plan'"></h2><button type="button" @click="$refs.applyDialog.close()" aria-label="Cerrar">×</button></div>
+  <label>Lunes de inicio<input type="date" required x-model="applyStart" @change="preview=null"></label>
+  <label>Modo<select x-model="applyMode"><option value="fill">Rellenar huecos</option><option value="overwrite">Sobrescribir</option></select></label>
+  <button type="button" @click="generate()" x-text="preview?'Regenerar reparto':'Previsualizar reparto'"></button>
+  <template x-if="preview"><section><p class="muted" x-show="preview.repetitions" x-text="'Repeticiones detectadas: '+preview.repetitions"></p><template x-for="i in preview.items" :key="i.date+i.slot"><div class="ingredient"><span x-text="format(i.date,{weekday:'short',day:'numeric',month:'short'})+' · '+slotLabel(i.slot)"></span><strong x-text="dishes.find(d=>d.id===i.dish_id)?.name"></strong></div></template></section></template>
+  <p class="error" role="alert" x-text="dialogError"></p><button type="submit" class="primary" :disabled="!preview">Aplicar al calendario</button>
+</form></dialog>
+</body></html>
