@@ -43,13 +43,16 @@ document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
   get start(){return this.view==='day'?this.anchor:monday(this.anchor)},
   get end(){return addDays(this.start,this.view==='day'?0:this.view==='week'?6:20)},
   get weeks(){const count=this.view==='triweek'?3:1;return Array.from({length:count},(_,w)=>Array.from({length:this.view==='day'?1:7},(_,d)=>addDays(this.start,w*7+d)))},
-  get rangeLabel(){return this.format(this.start,{day:'numeric',month:'long',year:'numeric'})+(this.start===this.end?'':' — '+this.format(this.end,{day:'numeric',month:'long',year:'numeric'}))},
+  get rangeLabel(){const a=dateObj(this.start),b=dateObj(this.end);const month=s=>this.format(s,{month:'short'}).replace('.','');if(this.start===this.end)return a.getDate()+' '+month(this.start)+' '+a.getFullYear();if(a.getFullYear()!==b.getFullYear())return a.getDate()+' '+month(this.start)+' '+a.getFullYear()+' – '+b.getDate()+' '+month(this.end)+' '+b.getFullYear();return a.getDate()+(a.getMonth()===b.getMonth()?'':' '+month(this.start))+' – '+b.getDate()+' '+month(this.end)+' '+b.getFullYear()},
+  weekLabel(week){return this.format(week[0],{day:'numeric',month:'short'}).replace('.','')+' – '+this.format(week[6],{day:'numeric',month:'short'}).replace('.','')},
+  dishTone(d){if(!d)return 'tone-empty';if(d.kind==='event')return 'tone-event';const text=(d.tags.join(' ')+' '+d.name).toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');if(/pescado|salmon|merluza|atun|bacalao|marisco/.test(text))return 'tone-sea';if(/vegetariano|verdura|ensalada|calabaza|aguacate|legumbre|lenteja/.test(text))return 'tone-leaf';if(/pollo|carne|ternera|cerdo|albondiga/.test(text))return 'tone-rose';if(/pasta|pizza|arroz|paella|pan|sandwich/.test(text))return 'tone-grain';if(/huevo|tortilla/.test(text))return 'tone-egg';return ['tone-grain','tone-leaf','tone-sea','tone-rose','tone-egg','tone-plum'][Math.abs(d.id)%6]},
+  
   format(s,opts){return validDate(s)?dateObj(s).toLocaleDateString('es-ES',opts):''},
   isoWeek(s){return iso(s).slice(-2)},
   slotLabel(s){return {lunch:'Comida',dinner:'Cena',any:'Cualquiera'}[s]||''},
   async loadMenu(){const version=++this.loadVersion;const rows=await api('/menu?from='+this.start+'&to='+this.end);if(version===this.loadVersion)this.menu=rows},
   dishAt(day,slot){return this.dishes.find(d=>d.id===this.menu.find(i=>i.date===day&&i.slot===slot)?.dish_id)},
-  cellClass(day,slot){const d=this.dishAt(day,slot);return {empty:!d,event:d?.kind==='event',selected:this.selected?.date===day&&this.selected?.slot===slot,moving:this.moving}},
+  cellClass(day,slot){const d=this.dishAt(day,slot);return {[this.dishTone(d)]:true,[slot]:true,empty:!d,event:d?.kind==='event',selected:this.selected?.date===day&&this.selected?.slot===slot,moving:this.moving}},
   cellClick(day,slot){if(this.suppressClick){this.suppressClick=false;return}if(this.moving){if(this.selected){const source=this.selected;this.selected=null;this.swap(source,{date:day,slot})}else if(this.dishAt(day,slot))this.selected={date:day,slot};return}
     this.cell={date:day,slot,dish_id:String(this.dishAt(day,slot)?.id||'')};const open=()=>{this.$refs.cellDialog.showModal()};
     if(document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches)document.startViewTransition(open);else open()},
