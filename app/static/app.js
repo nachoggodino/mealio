@@ -12,6 +12,7 @@ const weekDate = s => {const m=/^(\d{4})-W(\d{2})$/.exec(s); if(!m||+m[2]<1||+m[
 const validDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s) && dateKey(dateObj(s))===s;
 const clone = o => JSON.parse(JSON.stringify(o));
 async function api(path, method='GET', body) {
+  if (window.mealioDemo) return window.mealioDemo(path, method, body);
   const response=await fetch('/api'+path,{method,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   if(!response.ok){const e=await response.json().catch(()=>({})); throw Error(typeof e.detail==='string'?e.detail:(e.detail?.map(x=>x.msg).join(', ') || 'Error '+response.status))}
   return response.status===204?null:response.json();

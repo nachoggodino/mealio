@@ -1,0 +1,1 @@
+.demo-strip{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.15rem clamp(.55rem,2vw,2rem);font-size:.68rem;font-weight:700;color:var(--primary);background:var(--accent)}.demo-strip button{background:transparent;color:inherit;border:0;text-decoration:underline;font-size:inherit;min-height:26px;padding:.2rem .3rem}

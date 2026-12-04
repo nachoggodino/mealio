@@ -1,0 +1,20 @@
+{
+  "framework": null,
+  "installCommand": "echo 'No dependencies to install'",
+  "buildCommand": "node demo/build.mjs",
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/3semanas",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/semana/:week",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dia/:day",
+      "destination": "/index.html"
+    }
+  ]
+}
