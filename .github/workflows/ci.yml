@@ -31,6 +31,12 @@ jobs:
           docker compose restart
           docker compose up -d --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:8000/api/dishes | grep -q 'CI test'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/browser_smoke.py
       - if: always()
         run: docker compose logs --no-color && docker compose down -v
   arm64:

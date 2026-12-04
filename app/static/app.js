@@ -31,10 +31,10 @@ document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
     if(path.startsWith('/dia/')&&validDate(value)){this.view='day';this.anchor=value}
     else if(path.startsWith('/semana/')&&weekDate(value)){this.view='week';this.anchor=weekDate(value)}
     else if(path==='/3semanas'){this.view='triweek';this.anchor=monday(validDate(query||'')?query:this.today)}
-    else {this.view=matchMedia('(min-width: 760px) and (orientation: landscape)').matches?'triweek':'week';this.anchor=monday(this.today)}
+    else {this.view=matchMedia('(min-width: 760px) and (min-height: 500px) and (orientation: landscape)').matches?'triweek':'week';this.anchor=monday(this.today)}
   },
   go(view,day=this.today){
-    if(view==='default'){view=matchMedia('(min-width: 760px) and (orientation: landscape)').matches?'triweek':'week';day=this.today}
+    if(view==='default'){view=matchMedia('(min-width: 760px) and (min-height: 500px) and (orientation: landscape)').matches?'triweek':'week';day=this.today}
     const path=view==='day'?'/dia/'+day:view==='week'?'/semana/'+iso(day):'/3semanas?desde='+monday(day);
     const change=()=>{history.pushState({},'',path);this.route();this.run(()=>this.loadMenu());return this.$nextTick()};
     if(document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches)document.startViewTransition(change);else change();
@@ -51,7 +51,8 @@ document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
   dishAt(day,slot){return this.dishes.find(d=>d.id===this.menu.find(i=>i.date===day&&i.slot===slot)?.dish_id)},
   cellClass(day,slot){const d=this.dishAt(day,slot);return {empty:!d,event:d?.kind==='event',selected:this.selected?.date===day&&this.selected?.slot===slot,moving:this.moving}},
   cellClick(day,slot){if(this.suppressClick){this.suppressClick=false;return}if(this.moving){if(this.selected){const source=this.selected;this.selected=null;this.swap(source,{date:day,slot})}else if(this.dishAt(day,slot))this.selected={date:day,slot};return}
-    this.cell={date:day,slot,dish_id:String(this.dishAt(day,slot)?.id||'')};this.$refs.cellDialog.showModal()},
+    this.cell={date:day,slot,dish_id:String(this.dishAt(day,slot)?.id||'')};const open=()=>{this.$refs.cellDialog.showModal()};
+    if(document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches)document.startViewTransition(open);else open()},
   pointerStart(e,day,slot){if(!this.moving||!this.dishAt(day,slot)||e.button!==0)return;this.drag={date:day,slot,x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId)},
   pointerEnd(e){if(!this.drag)return;const from=this.drag;this.drag=null;if(Math.hypot(e.clientX-from.x,e.clientY-from.y)<12)return;this.suppressClick=true;setTimeout(()=>this.suppressClick=false,350);const dest=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-day][data-slot]');if(dest){this.selected=null;this.swap({date:from.date,slot:from.slot},{date:dest.dataset.day,slot:dest.dataset.slot})}},
   async swap(source,target){await this.run(async()=>{await api('/menu/swap','POST',{source,target});await this.loadMenu()})},
