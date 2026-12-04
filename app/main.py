@@ -10,8 +10,8 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
-from .db import connect, init_db
+from pydantic import BaseModel, Field, field_validator
+from .db import connect, init_db, bounds, prune
 from .planner import allocate, AllocationError
 
 STATIC = Path(__file__).parent / "static"
@@ -20,15 +20,20 @@ Kind = Literal["week", "triweek"]
 
 @asynccontextmanager
 async def lifespan(app):
-    from .notifications import run
     init_db()
-    task=asyncio.create_task(run())
+    task=asyncio.create_task(retention_loop())
     try:
         yield
     finally:
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+
+async def retention_loop():
+    while True:
+        with connect(True) as db:
+            prune(db)
+        await asyncio.sleep(3600)
 
 app = FastAPI(title="Mealio", lifespan=lifespan)
 
@@ -38,14 +43,26 @@ async def integrity_error(request: Request, exc):
 
 class Ingredient(BaseModel):
     name: str = Field(min_length=1, max_length=150)
-    defrost_hours: int = Field(default=0, ge=0, le=168)
     needs_defrost: bool = False
+
+class Rules(BaseModel):
+    weekdays: list[int] = Field(default_factory=list, max_length=7)
+    weekend: bool = False
+    first_days: int | None = Field(default=None, ge=1, le=21)
+
+    @field_validator("weekdays")
+    @classmethod
+    def validate_days(cls, value):
+        if any(day not in range(7) for day in value):
+            raise ValueError("Día inválido")
+        return sorted(set(value))
 
 class Dish(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: Literal["meal", "event"] = "meal"
     default_slot: Literal["lunch", "dinner", "any"] = "any"
     tags: list[str] = Field(default_factory=list, max_length=20)
+    rules: Rules = Field(default_factory=Rules)
     ingredients: list[Ingredient] = Field(default_factory=list, max_length=100)
 
 class Plan(BaseModel):
@@ -82,6 +99,7 @@ def dish_rows(db):
     for row in db.execute("SELECT * FROM dishes ORDER BY name,id"):
         d = dict(row)
         d["tags"] = json.loads(d["tags"])
+        d["rules"] = json.loads(d["rules"])
         d["ingredients"] = []
         result[d["id"]] = d
     for row in db.execute("SELECT * FROM dish_ingredients ORDER BY id"):
@@ -96,17 +114,17 @@ def require(mapping, key):
     return mapping[key]
 
 def save_dish(db, dish, dish_id=None):
-    values = (dish.name.strip(), dish.kind, dish.default_slot, json.dumps(dish.tags, ensure_ascii=False))
+    values = (dish.name.strip(), dish.kind, dish.default_slot, json.dumps(dish.tags, ensure_ascii=False), dish.rules.model_dump_json())
     if not values[0] or any(not i.name.strip() for i in dish.ingredients):
         raise HTTPException(422, "Los nombres no pueden estar vacíos")
     if dish_id is None:
-        dish_id = db.execute("INSERT INTO dishes(name,kind,default_slot,tags) VALUES (?,?,?,?)", values).lastrowid
-    elif not db.execute("UPDATE dishes SET name=?,kind=?,default_slot=?,tags=? WHERE id=?", (*values,dish_id)).rowcount:
+        dish_id = db.execute("INSERT INTO dishes(name,kind,default_slot,tags,rules) VALUES (?,?,?,?,?)", values).lastrowid
+    elif not db.execute("UPDATE dishes SET name=?,kind=?,default_slot=?,tags=?,rules=? WHERE id=?", (*values,dish_id)).rowcount:
         raise HTTPException(404, "Plato no encontrado")
     db.execute("DELETE FROM dish_ingredients WHERE dish_id=?", (dish_id,))
     if dish.kind == "meal":
-        db.executemany("INSERT INTO dish_ingredients(dish_id,name,defrost_hours,needs_defrost) VALUES (?,?,?,?)",
-                       [(dish_id,i.name.strip(),i.defrost_hours,i.needs_defrost) for i in dish.ingredients])
+        db.executemany("INSERT INTO dish_ingredients(dish_id,name,needs_defrost) VALUES (?,?,?)",
+                       [(dish_id,i.name.strip(),i.needs_defrost) for i in dish.ingredients])
     return dish_rows(db)[dish_id]
 
 @app.get("/api/dishes")
@@ -189,8 +207,14 @@ def menu_rows(db, start, end):
 def menu(start: date = Query(alias="from"), end: date = Query(alias="to")):
     if not 0 <= (end-start).days <= 366:
         raise HTTPException(422,"Intervalo inválido")
-    with connect() as db:
+    with connect(True) as db:
+        prune(db)
         return menu_rows(db,start,end)
+
+def validate_window(start, end):
+    low,high=bounds()
+    if start < low or end > high:
+        raise HTTPException(422,"El calendario admite seis meses anteriores y posteriores a hoy")
 
 def set_cell(db, day, slot, dish_id):
     if dish_id is None:
@@ -201,12 +225,15 @@ def set_cell(db, day, slot, dish_id):
 
 @app.put("/api/menu/{day}/{slot}")
 def assign(day: date, slot: Slot, body: Assignment):
+    validate_window(day,day)
     with connect(True) as db:
+        prune(db)
         set_cell(db,day.isoformat(),slot,body.dish_id)
     return {"ok": True}
 
 @app.post("/api/menu/swap")
 def swap(body: Swap):
+    validate_window(min(body.source.date,body.target.date),max(body.source.date,body.target.date))
     a,b = [(c.date.isoformat(),c.slot) for c in (body.source,body.target)]
     with connect(True) as db:
         rows = [db.execute("SELECT dish_id FROM menu WHERE date=? AND slot=?", c).fetchone() for c in (a,b)]
@@ -222,10 +249,14 @@ def apply(plan_id: int, body: Apply):
         days = 7 if plan["kind"] == "week" else 21
         expected = {(body.start+timedelta(days=i),s) for i in range(days) for s in ("lunch","dinner")}
         actual = {(i.date,i.slot) for i in body.items}
-        if (body.start.weekday()!=0 or actual!=expected or len(body.items)!=len(expected)
+        if (not actual.issubset(expected) or len(body.items)!=len(actual)
                 or Counter(i.dish_id for i in body.items)!=Counter(plan["dish_ids"])
                 or any(require(catalog,i.dish_id)["default_slot"] not in (i.slot,"any") for i in body.items)):
             raise HTTPException(422,"La previsualización no coincide con el plan")
+        validate_window(body.start,body.start+timedelta(days=days-1))
+        prune(db)
+        if body.mode=='overwrite':
+            db.execute('DELETE FROM menu WHERE date BETWEEN ? AND ?', (body.start.isoformat(),(body.start+timedelta(days=days-1)).isoformat()))
         count=0
         for i in body.items:
             if body.mode=="fill":

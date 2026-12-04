@@ -1,9 +1,12 @@
 import pytest
+from datetime import date
+import app.db as database
 from fastapi.testclient import TestClient
 from app.main import app
 
 @pytest.fixture
 def client(tmp_path,monkeypatch):
+    monkeypatch.setattr(database,"madrid_today",lambda:date(2026,12,4))
     monkeypatch.setenv("MEALIO_DB",str(tmp_path/"test.sqlite3"))
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN",raising=False)
     monkeypatch.delenv("TELEGRAM_CHAT_ID",raising=False)
@@ -11,13 +14,13 @@ def client(tmp_path,monkeypatch):
         yield c
 
 def dish(c,name,slot="any"):
-    response=c.post("/api/dishes",json={"name":name,"default_slot":slot,"ingredients":[{"name":"Pollo","needs_defrost":True,"defrost_hours":12}]})
+    response=c.post("/api/dishes",json={"name":name,"default_slot":slot,"ingredients":[{"name":"Pollo","needs_defrost":True}]})
     assert response.status_code==201
     return response.json()["id"]
 
 def test_crud(client):
     id=dish(client,"Arroz")
-    assert client.get("/api/dishes").json()[0]["ingredients"][0]["defrost_hours"]==12
+    assert client.get("/api/dishes").json()[0]["ingredients"][0]["needs_defrost"] is True
     assert client.put(f"/api/dishes/{id}",json={"name":"Viaje","kind":"event"}).json()["ingredients"]==[]
     assert client.delete(f"/api/dishes/{id}").status_code==204
     assert client.get("/api/dishes").json()==[]

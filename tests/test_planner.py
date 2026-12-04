@@ -27,10 +27,16 @@ def test_impossible_repetition_is_reported():
     assert allocate([dish(1)]*14,START,7,random.Random(1))["repetitions"]>0
 
 @pytest.mark.parametrize("dishes,start",[
-    ([dish(1)]*13,START),
+    ([dish(1)]*15,START),
     ([dish(1,"lunch")]*8+[dish(2)]*6,START),
-    ([dish(1)]*14,date(2026,12,8)),
+
 ])
 def test_rejects_invalid_plan(dishes,start):
     with pytest.raises(AllocationError):
         allocate(dishes,start,7)
+
+def test_incomplete_non_monday_preferences():
+    result=allocate([dish(1,"lunch")|{"rules":{"weekdays":[5]}},dish(2)|{"rules":{"first_days":1}}],date(2026,12,8),7,random.Random(3))
+    assert len(result["items"])==2 and result["rule_violations"]==0
+    assert next(i for i in result["items"] if i["dish_id"]==1)["date"]=="2026-12-12"
+    assert next(i for i in result["items"] if i["dish_id"]==2)["date"]=="2026-12-08"

@@ -1,4 +1,7 @@
 import os
+import calendar
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -6,11 +9,11 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS dishes (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('meal','event')),
- default_slot TEXT NOT NULL CHECK(default_slot IN ('lunch','dinner','any')), tags TEXT NOT NULL DEFAULT '[]'
+ default_slot TEXT NOT NULL CHECK(default_slot IN ('lunch','dinner','any')), tags TEXT NOT NULL DEFAULT '[]', rules TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS dish_ingredients (
  id INTEGER PRIMARY KEY, dish_id INTEGER NOT NULL REFERENCES dishes(id) ON DELETE CASCADE,
- name TEXT NOT NULL, defrost_hours INTEGER NOT NULL CHECK(defrost_hours >= 0),
+ name TEXT NOT NULL,
  needs_defrost INTEGER NOT NULL CHECK(needs_defrost IN (0,1))
 );
 CREATE TABLE IF NOT EXISTS plans (
@@ -27,6 +30,11 @@ CREATE TABLE IF NOT EXISTS menu (
 CREATE TABLE IF NOT EXISTS notifications (
  date TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(date,kind)
 );
+CREATE TABLE IF NOT EXISTS defrost_reminders (
+ date TEXT NOT NULL, slot TEXT NOT NULL, fingerprint TEXT NOT NULL, last_sent TEXT, confirmed INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(date,slot)
+);
+CREATE TABLE IF NOT EXISTS bot_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS menu_dish ON menu(dish_id);
 CREATE INDEX IF NOT EXISTS plan_dish ON plan_items(dish_id);
 """
@@ -49,5 +57,28 @@ def connect(write=False):
         db.close()
 
 def init_db():
-    with connect() as db:
+    with connect(True) as db:
         db.executescript(SCHEMA)
+        db.execute("BEGIN IMMEDIATE")
+        if "rules" not in {r["name"] for r in db.execute("PRAGMA table_info(dishes)")}:
+            db.execute("ALTER TABLE dishes ADD COLUMN rules TEXT NOT NULL DEFAULT '{}'")
+        if "defrost_hours" in {r["name"] for r in db.execute("PRAGMA table_info(dish_ingredients)")}:
+            db.execute("ALTER TABLE dish_ingredients DROP COLUMN defrost_hours")
+        prune(db)
+
+def madrid_today():
+    return datetime.now(ZoneInfo("Europe/Madrid")).date()
+
+def month_shift(day, months):
+    year, month = divmod(day.year*12+day.month-1+months,12)
+    return date(year,month+1,min(day.day,calendar.monthrange(year,month+1)[1]))
+
+def bounds(day=None):
+    day=day or madrid_today()
+    return month_shift(day,-6),month_shift(day,6)
+
+def prune(db, day=None):
+    low,high=bounds(day)
+    db.execute("DELETE FROM menu WHERE date < ? OR date > ?",(low.isoformat(),high.isoformat()))
+    db.execute("DELETE FROM defrost_reminders WHERE date < ? OR date > ?",(low.isoformat(),high.isoformat()))
+    db.execute("DELETE FROM notifications WHERE date < ?",(low.isoformat(),))
