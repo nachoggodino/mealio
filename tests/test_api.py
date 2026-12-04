@@ -62,3 +62,25 @@ def test_routes_and_health(client):
         assert "Mealio" in client.get(url).text
     assert client.get("/api/menu?from=2026-12-08&to=2026-12-07").status_code==422
     assert set(client.get("/api/today").json())=={"today","tomorrow"}
+
+def test_partial_plan_arbitrary_date_overwrite_and_retention(client):
+    a=dish(client,"A","lunch")
+    assert client.put("/api/menu/2027-06-05/lunch",json={"dish_id":a}).status_code==422
+    assert client.put("/api/menu/2026-06-03/lunch",json={"dish_id":a}).status_code==422
+    assert client.put("/api/menu/2026-12-09/dinner",json={"dish_id":a}).status_code==200
+    p=client.post("/api/plans",json={"name":"Parcial","kind":"week","dish_ids":[a]}).json()
+    preview=client.post("/api/plans/generate",json={"start":"2026-12-09","kind":"week","dish_ids":[a]})
+    assert preview.status_code==200
+    items=preview.json()["items"]
+    assert len(items)==1
+    assert client.post(f"/api/plans/{p['id']}/apply",json={"start":"2026-12-09","mode":"overwrite","items":items}).status_code==200
+    assert client.get("/api/menu?from=2026-12-09&to=2026-12-15").json()==items
+
+def test_retention_prunes_existing_records(client):
+    from app.db import connect
+    a=dish(client,"A")
+    with connect(True) as db:
+        db.execute("INSERT INTO menu VALUES ('2025-01-01','lunch',?)",(a,))
+        db.execute("INSERT INTO menu VALUES ('2028-01-01','lunch',?)",(a,))
+    assert client.get("/api/menu?from=2025-01-01&to=2025-01-01").json()==[]
+    with connect() as db: assert db.execute("SELECT count(*) FROM menu").fetchone()[0]==0

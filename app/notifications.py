@@ -49,10 +49,12 @@ def confirm_task(day,slot,fp):
     with connect(True) as db:
         return bool(db.execute("UPDATE defrost_reminders SET confirmed=1 WHERE date=? AND slot=? AND fingerprint=?",(day,slot,fp)).rowcount)
 
-def mark_sent(task,now):
+def mark_sent(task,now,message_id=None):
     with connect(True) as db:
         db.execute("UPDATE defrost_reminders SET last_sent=? WHERE date=? AND slot=? AND fingerprint=?",
                    (now.isoformat(),task["date"],task["slot"],task["fingerprint"]))
+        if message_id is not None:
+            db.execute("INSERT OR REPLACE INTO bot_messages VALUES (?,?,?,?)",(message_id,task["date"],task["slot"],task["fingerprint"]))
 
 def callback_data(task):
     return f"done:{task['date']}:{task['slot']}:{task['fingerprint']}"
@@ -86,11 +88,10 @@ def handle_update(update,chat,call):
     if msg.get("text","").strip().lower() not in ("confirmar","/confirmar","hecho","listo"): return
     # A reply confirms the particular reminder, rather than all outstanding meals.
     reply=msg.get("reply_to_message",{})
-    for row in reply.get("reply_markup",{}).get("inline_keyboard",[]):
-        for button in row:
-            data=button.get("callback_data","").split(":")
-            if len(data)==4 and data[0]=="done" and confirm_task(*data[1:]):
-                call("sendMessage",{"chat_id":chat,"text":"✅ Descongelación confirmada"});return
+    with connect() as db:
+        task=db.execute("SELECT date,slot,fingerprint FROM bot_messages WHERE message_id=?",(reply.get("message_id"),)).fetchone()
+    if task and confirm_task(*task):
+        call("sendMessage",{"chat_id":chat,"text":"✅ Descongelación confirmada"});return
     call("sendMessage",{"chat_id":chat,"text":"Pulsa el botón «Confirmar» del aviso correspondiente."})
 
 def run():
@@ -106,8 +107,8 @@ def run():
         try:
             now=datetime.now(TZ)
             for task in pending(now,dinner_at,lunch_at):
-                call("sendMessage",{"chat_id":chat,"text":message(task),"reply_markup":{"inline_keyboard":[[{"text":"✅ Confirmar descongelación","callback_data":callback_data(task)}]]}})
-                mark_sent(task,now)
+                sent=call("sendMessage",{"chat_id":chat,"text":message(task),"reply_markup":{"inline_keyboard":[[{"text":"✅ Confirmar descongelación","callback_data":callback_data(task)}]]}})
+                mark_sent(task,now,sent['message_id'])
             with connect() as db:
                 row=db.execute("SELECT value FROM bot_state WHERE key='offset'").fetchone()
             offset=int(row[0]) if row else 0

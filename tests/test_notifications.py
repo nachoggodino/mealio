@@ -27,3 +27,18 @@ def test_confirmation_and_hourly_retry(tmp_path,monkeypatch):
     assert len(pending(now+timedelta(hours=2),time(17),time(17)))==1
     with connect(True) as db: db.execute("DELETE FROM menu")
     assert not pending(now+timedelta(hours=3),time(17),time(17))
+
+def test_reply_and_unauthorized_callback(tmp_path,monkeypatch):
+    from app.notifications import callback_data
+    monkeypatch.setenv("MEALIO_DB",str(tmp_path/"test.sqlite3"))
+    init_db()
+    day=datetime.now(ZoneInfo("Europe/Madrid")).date().isoformat()
+    with connect(True) as db:
+        db.execute("INSERT INTO defrost_reminders(date,slot,fingerprint) VALUES (?,'dinner','abc')",(day,))
+    mark_sent({"date":day,"slot":"dinner","fingerprint":"abc"},datetime.now(ZoneInfo("Europe/Madrid")),123)
+    calls=[]
+    call=lambda method,payload:calls.append((method,payload))
+    handle_update({"callback_query":{"id":"x","message":{"chat":{"id":99},"message_id":123},"data":f"done:{day}:dinner:abc"}},"42",call)
+    with connect() as db: assert db.execute("SELECT confirmed FROM defrost_reminders").fetchone()[0]==0
+    handle_update({"message":{"chat":{"id":42},"text":"hecho","reply_to_message":{"message_id":123}}},"42",call)
+    with connect() as db: assert db.execute("SELECT confirmed FROM defrost_reminders").fetchone()[0]==1

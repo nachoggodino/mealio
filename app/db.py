@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS defrost_reminders (
  date TEXT NOT NULL, slot TEXT NOT NULL, fingerprint TEXT NOT NULL, last_sent TEXT, confirmed INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(date,slot)
 );
+CREATE TABLE IF NOT EXISTS bot_messages (
+ message_id INTEGER PRIMARY KEY, date TEXT NOT NULL, slot TEXT NOT NULL, fingerprint TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS bot_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS menu_dish ON menu(dish_id);
 CREATE INDEX IF NOT EXISTS plan_dish ON plan_items(dish_id);
@@ -82,3 +85,4 @@ def prune(db, day=None):
     db.execute("DELETE FROM menu WHERE date < ? OR date > ?",(low.isoformat(),high.isoformat()))
     db.execute("DELETE FROM defrost_reminders WHERE date < ? OR date > ?",(low.isoformat(),high.isoformat()))
     db.execute("DELETE FROM notifications WHERE date < ?",(low.isoformat(),))
+    db.execute("DELETE FROM bot_messages WHERE date < ? OR date > ?",(low.isoformat(),high.isoformat()))

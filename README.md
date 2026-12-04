@@ -32,7 +32,7 @@ La imagen base es multi-arquitectura. CI comprueba linux/arm64 por emulación; u
 
 Configura TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID en .env; las horas locales TELEGRAM_DINNER_TIME y TELEGRAM_LUNCH_TIME (por defecto ambas 17:00) controlan respectivamente la cena de hoy y la comida de mañana. El bot se ejecuta en un contenedor separado: docker compose --profile telegram up -d --build. Sin ese perfil no se arranca el bot.
 
-El bot avisa si hay ingredientes marcados para descongelar, permite confirmar cada aviso mediante un botón, y reenvía cada hora hasta confirmación (incluso después de medianoche). Si cambia o desaparece el plato/ingrediente, el aviso previo se invalida. SQLite conserva las confirmaciones, la última hora de envío y el offset de Telegram. Utiliza un único bot por base de datos. No hay garantía exactamente-una-vez si falla el proceso entre el envío y su registro. No se envían notificaciones reales desde la demo.
+El bot avisa si hay ingredientes marcados para descongelar, permite confirmar cada aviso mediante un botón o respondiendo al mensaje con hecho, listo o confirmar, y reenvía cada hora hasta confirmación (incluso después de medianoche). Si cambia o desaparece el plato/ingrediente, el aviso previo se invalida. SQLite conserva las confirmaciones, la última hora de envío y el offset de Telegram. Utiliza un único bot por base de datos. No hay garantía exactamente-una-vez si falla el proceso entre el envío y su registro. No se envían notificaciones reales desde la demo.
 
 ## Desarrollo y pruebas
 
