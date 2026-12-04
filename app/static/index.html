@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/static/style.css">
 <script defer src="/static/app.js"></script><script defer src="/static/alpine.min.js"></script>
 </head>
-<body x-data="mealio" x-init="init()" x-cloak>
+<body x-data="mealio" x-cloak>
 <header class="top">
   <a class="brand" href="/" @click.prevent="go('default')"><span class="logo">m.</span> mealio</a>
   <nav aria-label="Navegación principal"><button :class="{active: page==='calendar'}" @click="page='calendar'">Menú</button><button :class="{active: page==='dishes'}" @click="page='dishes'">Platos</button><button :class="{active: page==='plans'}" @click="page='plans'">Planes</button></nav>

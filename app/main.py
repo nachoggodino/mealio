@@ -1,7 +1,8 @@
+import asyncio
 import json
 import sqlite3
 from collections import Counter
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -19,8 +20,15 @@ Kind = Literal["week", "triweek"]
 
 @asynccontextmanager
 async def lifespan(app):
+    from .notifications import run
     init_db()
-    yield
+    task=asyncio.create_task(run())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 app = FastAPI(title="Mealio", lifespan=lifespan)
 

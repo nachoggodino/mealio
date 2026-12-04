@@ -1,0 +1,19 @@
+services:
+  mealio:
+    build: .
+    ports:
+      - "${MEALIO_BIND:-127.0.0.1}:${MEALIO_PORT:-8000}:8000"
+    environment:
+      MEALIO_DB: /data/mealio.sqlite3
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+      TELEGRAM_TIME: "${TELEGRAM_TIME:-21:00}"
+    volumes:
+      - mealio-data:/data
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  mealio-data:
