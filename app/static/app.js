@@ -71,7 +71,7 @@ document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
   get pickerDishes(){return this.activeDishes.filter(d=>this.matchesDish(d,this.pickerSearch)&&(!this.pickerFilters.length||d.default_slot==='any'||this.pickerFilters.includes(d.default_slot)))},
   get currentArchived(){return this.dishes.some(d=>d.id===Number(this.cell.dish_id)&&d.archived)},
   togglePickerFilter(id){this.pickerFilters=this.pickerFilters.includes(id)?this.pickerFilters.filter(s=>s!==id):[...this.pickerFilters,id]},
-  archivedPlanCount(p){return p.dish_ids.filter(id=>this.dishes.some(d=>d.id===id&&d.archived)).length},
+  archivedPlanCount(p){return (p?.dish_ids||[]).filter(id=>this.dishes.some(d=>d.id===id&&d.archived)).length},
   async archiveDish(d,archived){await this.run(async()=>{await api('/dishes/'+d.id+'/archive','PATCH',{archived});await this.refreshCatalog();this.message=archived?'Plato archivado':'Plato recuperado'})},
   editDish(d){this.dishForm=d?{...clone(d),tagText:d.tags.join(', '),rules:{weekdays:[],weekend:false,first_days:null,...clone(d.rules||{})}}:{name:'',kind:'meal',default_slot:'any',tagText:'',ingredients:[],rules:{weekdays:[],weekend:false,first_days:null}};this.$refs.dishDialog.showModal()},
   toggleWeekday(index){const a=this.dishForm.rules.weekdays;const i=a.indexOf(index);if(i<0)a.push(index);else a.splice(i,1)},
