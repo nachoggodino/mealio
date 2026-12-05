@@ -9,7 +9,7 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS dishes (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('meal','event')),
- default_slot TEXT NOT NULL CHECK(default_slot IN ('lunch','dinner','any')), tags TEXT NOT NULL DEFAULT '[]', rules TEXT NOT NULL DEFAULT '{}'
+ default_slot TEXT NOT NULL CHECK(default_slot IN ('lunch','dinner','any')), tags TEXT NOT NULL DEFAULT '[]', rules TEXT NOT NULL DEFAULT '{}', archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
 );
 CREATE TABLE IF NOT EXISTS dish_ingredients (
  id INTEGER PRIMARY KEY, dish_id INTEGER NOT NULL REFERENCES dishes(id) ON DELETE CASCADE,
@@ -65,6 +65,8 @@ def init_db():
         db.execute("BEGIN IMMEDIATE")
         if "rules" not in {r["name"] for r in db.execute("PRAGMA table_info(dishes)")}:
             db.execute("ALTER TABLE dishes ADD COLUMN rules TEXT NOT NULL DEFAULT '{}'")
+        if "archived" not in {r["name"] for r in db.execute("PRAGMA table_info(dishes)")}:
+            db.execute("ALTER TABLE dishes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))")
         if "defrost_hours" in {r["name"] for r in db.execute("PRAGMA table_info(dish_ingredients)")}:
             db.execute("ALTER TABLE dish_ingredients DROP COLUMN defrost_hours")
         prune(db)

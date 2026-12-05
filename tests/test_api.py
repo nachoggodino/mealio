@@ -84,3 +84,18 @@ def test_retention_prunes_existing_records(client):
         db.execute("INSERT INTO menu VALUES ('2028-01-01','lunch',?)",(a,))
     assert client.get("/api/menu?from=2025-01-01&to=2025-01-01").json()==[]
     with connect() as db: assert db.execute("SELECT count(*) FROM menu").fetchone()[0]==0
+
+def test_archive_keeps_history_and_excludes_new_assignments(client):
+    a,b=dish(client,"A"),dish(client,"B")
+    plan=client.post("/api/plans",json={"name":"Test","kind":"week","dish_ids":[a,b]}).json()
+    assert client.put("/api/menu/2026-12-07/lunch",json={"dish_id":a}).status_code==200
+    assert client.patch(f"/api/dishes/{a}/archive",json={"archived":True}).json()["archived"] is True
+    assert client.get("/api/dishes").json()[-1]["id"]==a
+    assert client.get("/api/menu?from=2026-12-07&to=2026-12-07").json()[0]["dish_id"]==a
+    assert client.put("/api/menu/2026-12-08/lunch",json={"dish_id":a}).status_code==422
+    preview=client.post("/api/plans/generate",json={"kind":"week","start":"2026-12-08","dish_ids":[a,b]}).json()
+    assert [i["dish_id"] for i in preview["items"]]==[b]
+    assert client.post(f"/api/plans/{plan['id']}/apply",json={"start":"2026-12-08","mode":"fill","items":preview["items"]}).status_code==200
+    assert client.post("/api/plans",json={"name":"Bad","kind":"week","dish_ids":[a]}).status_code==422
+    assert client.patch(f"/api/dishes/{a}/archive",json={"archived":False}).json()["archived"] is False
+    assert client.put("/api/menu/2026-12-08/dinner",json={"dish_id":a}).status_code==200

@@ -65,6 +65,9 @@ class Dish(BaseModel):
     rules: Rules = Field(default_factory=Rules)
     ingredients: list[Ingredient] = Field(default_factory=list, max_length=100)
 
+class Archive(BaseModel):
+    archived: bool
+
 class Plan(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: Kind
@@ -96,8 +99,9 @@ class Apply(BaseModel):
 
 def dish_rows(db):
     result = {}
-    for row in db.execute("SELECT * FROM dishes ORDER BY name,id"):
+    for row in db.execute("SELECT * FROM dishes ORDER BY archived,id DESC"):
         d = dict(row)
+        d["archived"] = bool(d["archived"])
         d["tags"] = json.loads(d["tags"])
         d["rules"] = json.loads(d["rules"])
         d["ingredients"] = []
@@ -142,6 +146,13 @@ def update_dish(dish_id: int, dish: Dish):
     with connect(True) as db:
         return save_dish(db,dish,dish_id)
 
+@app.patch("/api/dishes/{dish_id}/archive")
+def archive_dish(dish_id: int, body: Archive):
+    with connect(True) as db:
+        if not db.execute("UPDATE dishes SET archived=? WHERE id=?", (body.archived,dish_id)).rowcount:
+            raise HTTPException(404,"Plato no encontrado")
+        return dish_rows(db)[dish_id]
+
 @app.delete("/api/dishes/{dish_id}", status_code=204)
 def delete_dish(dish_id: int):
     with connect(True) as db:
@@ -157,13 +168,16 @@ def plan_rows(db):
 def generate(db, ids, kind, start):
     catalog = dish_rows(db)
     try:
-        return allocate([require(catalog,i) for i in ids], start, 7 if kind == "week" else 21)
+        return allocate([d for i in ids if not (d:=require(catalog,i))["archived"]], start, 7 if kind == "week" else 21)
     except AllocationError as exc:
         raise HTTPException(422, str(exc)) from exc
 
 def save_plan(db, plan, plan_id=None):
     if not plan.name.strip():
         raise HTTPException(422,"Nombre vacío")
+    catalog=dish_rows(db)
+    if any(require(catalog,i)["archived"] for i in plan.dish_ids):
+        raise HTTPException(422,"No se pueden añadir platos archivados a un plan")
     generate(db,plan.dish_ids,plan.kind,date(2026,1,5))
     if plan_id is None:
         plan_id = db.execute("INSERT INTO plans(name,kind) VALUES (?,?)",(plan.name.strip(),plan.kind)).lastrowid
@@ -228,6 +242,12 @@ def assign(day: date, slot: Slot, body: Assignment):
     validate_window(day,day)
     with connect(True) as db:
         prune(db)
+        if body.dish_id is not None:
+            dish=require(dish_rows(db),body.dish_id)
+            if dish["archived"]:
+                current=db.execute("SELECT dish_id FROM menu WHERE date=? AND slot=?",(day.isoformat(),slot)).fetchone()
+                if not current or current[0]!=body.dish_id:
+                    raise HTTPException(422,"El plato está archivado")
         set_cell(db,day.isoformat(),slot,body.dish_id)
     return {"ok": True}
 
@@ -250,7 +270,7 @@ def apply(plan_id: int, body: Apply):
         expected = {(body.start+timedelta(days=i),s) for i in range(days) for s in ("lunch","dinner")}
         actual = {(i.date,i.slot) for i in body.items}
         if (not actual.issubset(expected) or len(body.items)!=len(actual)
-                or Counter(i.dish_id for i in body.items)!=Counter(plan["dish_ids"])
+                or Counter(i.dish_id for i in body.items)!=Counter(i for i in plan["dish_ids"] if not require(catalog,i)["archived"])
                 or any(require(catalog,i.dish_id)["default_slot"] not in (i.slot,"any") for i in body.items)):
             raise HTTPException(422,"La previsualización no coincide con el plan")
         validate_window(body.start,body.start+timedelta(days=days-1))
