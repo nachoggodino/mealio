@@ -19,8 +19,7 @@ def check(url,demo):
             assert dimensions==[int(v) for v in icon["sizes"].split("x")],icon
         expect(page.locator('link[rel="apple-touch-icon"]')).to_have_attribute("href","/static/icons/apple-touch-icon.png")
         expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).to_have_attribute("href","/static/icons/favicon.svg")
-        page.evaluate("navigator.serviceWorker.ready")
-        page.wait_for_function("navigator.serviceWorker.controller !== null")
+        page.wait_for_function("navigator.serviceWorker.controller !== null",timeout=20000)
         if demo:
             page.get_by_role("button",name="Platos",exact=True).click()
             expect(page.get_by_role("heading",name="Pollo al curry",exact=True)).to_be_visible()

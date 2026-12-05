@@ -7,7 +7,7 @@ def main():
     with sync_playwright() as p:
         browser=p.chromium.launch()
         for width,height,view in [(390,844,"week"),(844,390,"week"),(820,1180,"week"),(1180,820,"triweek")]:
-            context=browser.new_context(viewport={"width":width,"height":height},has_touch=True,is_mobile=width<500,color_scheme="light")
+            context=browser.new_context(viewport={"width":width,"height":height},has_touch=True,is_mobile=width<500,color_scheme="light",reduced_motion="reduce")
             page=context.new_page()
             errors=[]
             page.on("pageerror",lambda e: errors.append(str(e)))
@@ -64,12 +64,19 @@ def main():
             # Simulate the smaller visual viewport produced by a mobile keyboard.
             if width<500:
                 page.set_viewport_size({"width":width,"height":420})
-                page.wait_for_timeout(100)
+            # Wait for the actual visual viewport dimensions, rather than a fixed delay.
+            # Reduced motion isolates layout from the dialog entry animation.
+            page.wait_for_function("""() => {
+                const dialog=document.querySelector('.meal-picker[open]');
+                const viewport=window.visualViewport;
+                return dialog && Math.abs(parseFloat(dialog.style.getPropertyValue('--picker-vh'))-(viewport?.height??innerHeight))<1 &&
+                    Math.abs(parseFloat(dialog.style.getPropertyValue('--picker-offset'))-(viewport?.offsetTop??0))<1;
+            }""")
             before=dialog.bounding_box()
             dialog.get_by_role("searchbox",name="Buscar plato").fill(name)
             expect(dialog.locator(".picker-list .picker-row:not(.clear-choice)")).to_have_count(1)
             after=dialog.bounding_box()
-            assert abs(before["y"]-after["y"])<2 and abs(before["height"]-after["height"])<2
+            assert abs(before["y"]-after["y"])<2 and abs(before["height"]-after["height"])<2, (width,height,before,after)
             dialog.get_by_role("button",name="Comida",exact=True).click()
             expect(dialog.get_by_role("button",name="Comida",exact=True)).to_have_attribute("aria-pressed","true")
             # The background transitions for 150 ms; use Playwright's retrying CSS assertion.
