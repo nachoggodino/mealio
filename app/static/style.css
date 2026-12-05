@@ -304,3 +304,29 @@ button{touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .archived-row .dish-avatar{opacity:.55}
 .archived-row .entry-content{color:var(--muted)}
 @media(max-width:600px){.catalog-row{gap:.35rem}.catalog-row .icon-btn{width:34px;min-height:34px}.catalog-row .dish-avatar{width:36px;height:36px}.lock-switch{padding:0}}
+
+/* Explicit category tokens; unclassified dishes are neutral rather than randomized. */
+.tone-neutral{--dish-bg:var(--line);--dish-ink:var(--muted)}
+.category-choices{display:flex;flex-wrap:wrap;gap:.35rem}
+.category-choice{background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:20px;min-height:34px;padding:.3rem .65rem;font-size:.81rem}
+.category-dot{width:9px;height:9px;border-radius:50%;background:var(--dish-ink);flex:none}
+.category-choice[aria-pressed=true]{background:var(--dish-bg);color:var(--dish-ink);border-color:var(--dish-ink)}
+.category-pill{display:inline-flex;align-items:center;padding:.14rem .35rem;border-radius:4px;font-size:.67rem;font-weight:650;background:var(--dish-bg);color:var(--dish-ink)}
+.filter-pill[aria-pressed=true]{background:var(--primary);color:var(--on-primary);border-color:var(--primary);box-shadow:0 1px 3px #0002}
+.filter-pill[aria-pressed=true] .icon{color:inherit}
+/* A stable-height picker anchored to the visual viewport, including the keyboard. */
+.meal-picker[open]{position:fixed;inset:auto 0 auto;top:calc(var(--picker-offset,0px) + max(8px,(var(--picker-vh,100dvh) - 620px)/2));margin:0 auto;height:min(620px,calc(var(--picker-vh,100dvh) - 16px));max-height:none;overflow:hidden}
+.meal-picker form{height:100%;min-height:0;display:flex;flex-direction:column;gap:.45rem}
+.meal-picker .dialog-heading,.meal-picker .picker-tools,.meal-picker .picker-current,.meal-picker .primary{flex:none}
+.meal-picker .dialog-heading h2:focus{outline:none}
+.meal-picker .picker-list{display:flex;flex-direction:column;flex:1;min-height:0;max-height:none;overflow-y:auto;align-items:stretch}
+.meal-picker .picker-row{flex:none}
+.meal-picker .picker-ingredients{flex:none;max-height:64px;overflow:auto}
+.meal-picker .error{flex:none}
+@media(max-width:600px){
+ .meal-picker[open]{top:calc(var(--picker-offset,0px) + 8px);padding:.65rem}
+ .meal-picker .dialog-heading{padding-bottom:.25rem}
+ .meal-picker .dialog-heading h2{font-size:1.13rem}
+ .meal-picker .dialog-heading button{min-height:32px}
+ .meal-picker .picker-ingredients{max-height:44px}
+}

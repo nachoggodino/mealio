@@ -20,7 +20,7 @@ La imagen base es multi-arquitectura. CI comprueba linux/arm64 por emulación; u
 ## Funcionalidad
 
 - Menú diario, semanal y tres semanas. La vista inicial depende de tamaño y orientación. Las semanas comienzan el lunes; los bloques son intervalos móviles de 21 días, no ciclos fijos anuales.
-- Catálogo de platos/eventos con etiquetas, turno preferido e ingredientes marcados para descongelar.
+- Catálogo de platos/eventos con una categoría opcional (carne, pescado, pollo o vegetariano), turno preferido e ingredientes marcados para descongelar.
 - Planes reutilizables de 14 o 42 asignaciones. Los platos pueden repetirse, el algoritmo respeta los turnos y los comodines, y optimiza las preferencias de día de la semana, fin de semana y primeros días del plan mediante asignación de coste mínimo; después reduce las repeticiones de forma heurística. Los planes pueden ser parciales e iniciar cualquier día. En modo sobrescribir se limpia todo el intervalo, incluidos huecos sin asignación.
 - Las selecciones incompatibles se rechazan con un error. Se previsualiza antes de aplicar y se puede regenerar. El modo rellenar conserva exactamente los huecos ocupados, no redistribuye los platos descartados.
 - El modo mover permite tocar origen y destino, incluso huecos vacíos. Los cambios manuales no están limitados por el turno preferido.
@@ -60,3 +60,5 @@ Para una copia consistente en frío, para el contenedor (docker compose stop), r
 El calendario conserva como máximo seis meses naturales anteriores y posteriores a hoy (Europe/Madrid). Se limpia al iniciar, cada hora y al consultar el menú; no admite nuevas asignaciones fuera de ese intervalo. La migración elimina la columna antigua de horas de descongelación; realiza un backup antes de actualizar una instalación existente. La demo conserva los datos en localStorage y no utiliza Telegram.
 
 Los platos archivados permanecen en el catálogo, calendario y plantillas existentes, pero no se ofrecen en los selectores y se omiten al generar un plan. Desarchivar recupera su disponibilidad. Editar y guardar un plan retira explícitamente sus referencias archivadas. Desliza horizontalmente para cambiar de periodo; el scroll vertical sigue disponible.
+
+Los colores se derivan de la categoría seleccionada, no del nombre. Los eventos conservan su propio color y los platos sin categoría son neutros. La migración de las antiguas etiquetas intenta inferir una categoría una sola vez; revisa los platos migrados. Las etiquetas se eliminan del esquema.

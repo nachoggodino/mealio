@@ -26,13 +26,32 @@ def main():
             dialog=page.locator("dialog[open]")
             name=f"Browser {width}x{height}"
             dialog.get_by_label("Nombre",exact=True).fill(name)
+            dialog.get_by_role("button",name="Pollo",exact=True).click()
+            expect(dialog.get_by_role("button",name="Pollo",exact=True)).to_have_attribute("aria-pressed","true")
+            dialog.get_by_role("button",name="Pescado",exact=True).click()
+            expect(dialog.get_by_role("button",name="Pollo",exact=True)).to_have_attribute("aria-pressed","false")
+            dialog.get_by_role("button",name="Pescado",exact=True).click()
+            expect(dialog.get_by_role("button",name="Pescado",exact=True)).to_have_attribute("aria-pressed","false")
             dialog.get_by_role("button",name="Guardar",exact=True).click()
             expect(page.get_by_role("heading",name=name,exact=True)).to_be_visible()
             page.get_by_role("button",name="Menú",exact=True).click()
             page.locator(".calendar .cell").first.click()
             dialog=page.locator("dialog[open]")
+            expect(dialog.get_by_role("searchbox",name="Buscar plato")).not_to_be_focused()
+            # Simulate the smaller visual viewport produced by a mobile keyboard.
+            if width<500:
+                page.set_viewport_size({"width":width,"height":420})
+                page.wait_for_timeout(100)
+            before=dialog.bounding_box()
             dialog.get_by_role("searchbox",name="Buscar plato").fill(name)
+            expect(dialog.locator(".picker-list .picker-row:not(.clear-choice)")).to_have_count(1)
+            after=dialog.bounding_box()
+            assert abs(before["y"]-after["y"])<2 and abs(before["height"]-after["height"])<2
             dialog.get_by_role("button",name="Comida",exact=True).click()
+            expect(dialog.get_by_role("button",name="Comida",exact=True)).to_have_attribute("aria-pressed","true")
+            assert dialog.get_by_role("button",name="Comida",exact=True).evaluate("(e)=>getComputedStyle(e).backgroundColor")!="rgba(0, 0, 0, 0)"
+            if width<500:
+                page.set_viewport_size({"width":width,"height":height})
             expect(dialog.get_by_role("button",name=name+" Ambas")).to_be_visible()
             dialog.get_by_role("button",name="Comida",exact=True).click()
             dialog.get_by_role("button",name="Cena",exact=True).click()

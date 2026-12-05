@@ -38,10 +38,9 @@ def seed():
         ("Cena con amigos", "any", [], []),
     ]
     ids = []
-    from app.db import legacy_category
     for name, slot, tags, ingredients in records:
         ids.append(api("/dishes", {"name": name, "kind": "event" if name in ("Comer fuera","Cena con amigos") else "meal",
-            "default_slot": slot, "category": legacy_category(name,tags), "ingredients": [{"name": n, "needs_defrost": True, "defrost_hours": h} for n,h in ingredients]})["id"])
+            "default_slot": slot, "category": {"Pescado":"fish","Pollo":"chicken","Carne":"meat","Vegetariano":"vegetarian","Verduras":"vegetarian","Legumbres":"vegetarian","Ensaladas":"vegetarian"}.get(next((t for t in tags if t in ("Pescado","Pollo","Carne","Vegetariano","Verduras","Legumbres","Ensaladas")),"")), "ingredients": [{"name": n, "needs_defrost": True, "defrost_hours": h} for n,h in ingredients]})["id"])
     selection = ids[:7]*3 + ids[7:14]*2 + ids[7:12] + ids[14:]
     plan = api("/plans", {"name": "Menú de diciembre", "kind": "triweek", "dish_ids": selection})
     preview = api("/plans/generate", {"start": START, "kind": "triweek", "dish_ids": selection})
