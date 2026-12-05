@@ -2,7 +2,7 @@ import { mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync } from 'no
 import { execFileSync } from 'node:child_process';
 rmSync('public',{recursive:true,force:true});
 mkdirSync('public/static',{recursive:true});
-for(const f of ['app.js','style.css'])copyFileSync('app/static/'+f,'public/static/'+f);
+for(const f of ['app.js','style.css','theme.js'])copyFileSync('app/static/'+f,'public/static/'+f);
 copyFileSync('demo/api.js','public/static/demo.js');
 copyFileSync('demo/demo.css','public/static/demo.css');
 const tar=execFileSync('npm',['pack','alpinejs@3.14.9','--silent'],{encoding:'utf8'}).trim().split('\n').at(-1);

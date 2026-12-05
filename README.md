@@ -25,7 +25,7 @@ La imagen base es multi-arquitectura. CI comprueba linux/arm64 por emulación; u
 - Las selecciones incompatibles se rechazan con un error. Se previsualiza antes de aplicar y se puede regenerar. El modo rellenar conserva exactamente los huecos ocupados, no redistribuye los platos descartados.
 - El modo mover permite tocar origen y destino, incluso huecos vacíos. Los cambios manuales no están limitados por el turno preferido.
 - No se permite eliminar platos referenciados por menús o planes. Primero hay que quitar esas referencias. Editar un plato cambia su presentación también en el histórico.
-- Tema según preferencias del sistema. View Transitions cuando el navegador las soporta; fallback a diálogo nativo.
+- Tema claro, oscuro o automático mediante selector en cabecera, con preferencia local por navegador. View Transitions cuando el navegador las soporta; fallback a diálogo nativo.
 - Sin datos de ejemplo en producción.
 
 ## Telegram

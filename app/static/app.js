@@ -18,6 +18,8 @@ async function api(path, method='GET', body) {
   return response.status===204?null:response.json();
 }
 document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
+  theme:window.mealioTheme.preference,
+  setTheme(mode){window.mealioTheme.set(mode);this.theme=window.mealioTheme.preference},
   today:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),
   anchor:dateKey(new Date()), page:'calendar',view:'week', slots:['lunch','dinner'], dishes:[],plans:[],menu:[], search:'',
   moving:false,selected:null,gesture:null,ignoreClickUntil:0,wheelLatched:false,wheelDelta:0,wheelReset:0,pickerSearch:'',pickerFilters:[],editingArchivedCount:0,error:'',message:'',dialogError:'',loadVersion:0,

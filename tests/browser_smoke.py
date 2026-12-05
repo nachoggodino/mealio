@@ -14,6 +14,29 @@ def main():
             page.goto(URL)
             expect(page.locator(".calendar")).to_have_class("calendar "+view)
             assert page.get_by_role("heading",name="Tu menú",exact=True).count()==0
+            root=page.locator("html")
+            dark=page.get_by_role("button",name="Tema oscuro",exact=True)
+            light=page.get_by_role("button",name="Tema claro",exact=True)
+            system=page.get_by_role("button",name="Tema sistema",exact=True)
+            expect(system).to_have_attribute("aria-pressed","true")
+            page.emulate_media(color_scheme="light")
+            dark.click()
+            expect(root).to_have_attribute("data-theme","dark")
+            expect(root).to_have_css("color-scheme","dark")
+            expect(page.locator("body")).to_have_css("background-color","rgb(27, 25, 23)")
+            page.reload()
+            expect(dark).to_have_attribute("aria-pressed","true")
+            expect(root).to_have_attribute("data-theme","dark")
+            page.emulate_media(color_scheme="dark")
+            light.click()
+            expect(root).to_have_attribute("data-theme","light")
+            expect(root).to_have_css("color-scheme","light")
+            expect(page.locator("body")).to_have_css("background-color","rgb(248, 245, 239)")
+            system.click()
+            expect(root).to_have_attribute("data-theme","dark")
+            page.emulate_media(color_scheme="light")
+            expect(root).to_have_attribute("data-theme","light")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             expect(page.get_by_role("button",name="Modo mover")).to_have_attribute("aria-pressed","false")
             expect(page.locator(".calendar .cell")).to_have_count(42 if view=="triweek" else 14)
             page.get_by_role("button",name="3 semanas",exact=True).click()
@@ -50,7 +73,7 @@ def main():
             dialog.get_by_role("button",name="Comida",exact=True).click()
             expect(dialog.get_by_role("button",name="Comida",exact=True)).to_have_attribute("aria-pressed","true")
             # The background transitions for 150 ms; use Playwright's retrying CSS assertion.
-            primary_color="rgb(255, 136, 75)" if page.evaluate("matchMedia('(prefers-color-scheme: dark)').matches") else "rgb(205, 70, 20)"
+            primary_color="rgb(255, 136, 75)" if page.evaluate("document.documentElement.dataset.theme === 'dark'") else "rgb(205, 70, 20)"
             expect(dialog.get_by_role("button",name="Comida",exact=True)).to_have_css("background-color",primary_color)
             if width<500:
                 page.set_viewport_size({"width":width,"height":height})
