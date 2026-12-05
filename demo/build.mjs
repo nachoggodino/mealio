@@ -1,8 +1,10 @@
-import { mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, cpSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 rmSync('public',{recursive:true,force:true});
 mkdirSync('public/static',{recursive:true});
-for(const f of ['app.js','style.css','theme.js'])copyFileSync('app/static/'+f,'public/static/'+f);
+for(const f of ['app.js','style.css','theme.js','pwa.js','manifest.webmanifest'])copyFileSync('app/static/'+f,'public/static/'+f);
+cpSync('app/static/icons','public/static/icons',{recursive:true});
+writeFileSync('public/sw.js',readFileSync('app/static/sw.js','utf8').replace('const DEMO = false;','const DEMO = true;'));
 copyFileSync('demo/api.js','public/static/demo.js');
 copyFileSync('demo/demo.css','public/static/demo.css');
 const tar=execFileSync('npm',['pack','alpinejs@3.14.9','--silent'],{encoding:'utf8'}).trim().split('\n').at(-1);

@@ -25,7 +25,7 @@ La imagen base es multi-arquitectura. CI comprueba linux/arm64 por emulación; u
 - Las selecciones incompatibles se rechazan con un error. Se previsualiza antes de aplicar y se puede regenerar. El modo rellenar conserva exactamente los huecos ocupados, no redistribuye los platos descartados.
 - El modo mover permite tocar origen y destino, incluso huecos vacíos. Los cambios manuales no están limitados por el turno preferido.
 - No se permite eliminar platos referenciados por menús o planes. Primero hay que quitar esas referencias. Editar un plato cambia su presentación también en el histórico.
-- Tema claro, oscuro o automático mediante selector en cabecera, con preferencia local por navegador. View Transitions cuando el navegador las soporta; fallback a diálogo nativo.
+- Tema claro u oscuro mediante selector en cabecera, con preferencia local por navegador. El tema inicial sigue al sistema solo hasta la primera elección. View Transitions cuando el navegador las soporta; fallback a diálogo nativo.
 - Sin datos de ejemplo en producción.
 
 ## Telegram
@@ -62,3 +62,7 @@ El calendario conserva como máximo seis meses naturales anteriores y posteriore
 Los platos archivados permanecen en el catálogo, calendario y plantillas existentes, pero no se ofrecen en los selectores y se omiten al generar un plan. Desarchivar recupera su disponibilidad. Editar y guardar un plan retira explícitamente sus referencias archivadas. Desliza horizontalmente para cambiar de periodo; el scroll vertical sigue disponible.
 
 Los colores se derivan de la categoría seleccionada, no del nombre. Los eventos conservan su propio color y los platos sin categoría son neutros. La migración de las antiguas etiquetas intenta inferir una categoría una sola vez; revisa los platos migrados. Las etiquetas se eliminan del esquema.
+
+## Aplicación instalable (PWA)
+
+Mealio incorpora un manifest, iconos PNG de 192/512 px (incluido maskable), favicon SVG/PNG y Apple Touch Icon. En Android/Chrome o Brave usa el menú del navegador y «Instalar aplicación» o «Añadir a pantalla de inicio»; en iOS/Safari usa Compartir > Añadir a pantalla de inicio. El service worker requiere HTTPS o localhost; para instalar desde la Raspberry por su IP de red local, configura HTTPS con un proxy inverso y un certificado de confianza. La demo conserva los datos locales y puede funcionar offline después de una primera carga completa. En la instalación real solo se cachea la interfaz: la API necesita conexión y nunca se cachean datos del menú ni peticiones de escritura.

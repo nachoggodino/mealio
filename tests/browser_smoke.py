@@ -7,7 +7,7 @@ def main():
     with sync_playwright() as p:
         browser=p.chromium.launch()
         for width,height,view in [(390,844,"week"),(844,390,"week"),(820,1180,"week"),(1180,820,"triweek")]:
-            context=browser.new_context(viewport={"width":width,"height":height},has_touch=True,is_mobile=width<500)
+            context=browser.new_context(viewport={"width":width,"height":height},has_touch=True,is_mobile=width<500,color_scheme="light")
             page=context.new_page()
             errors=[]
             page.on("pageerror",lambda e: errors.append(str(e)))
@@ -17,8 +17,8 @@ def main():
             root=page.locator("html")
             dark=page.get_by_role("button",name="Tema oscuro",exact=True)
             light=page.get_by_role("button",name="Tema claro",exact=True)
-            system=page.get_by_role("button",name="Tema sistema",exact=True)
-            expect(system).to_have_attribute("aria-pressed","true")
+            expect(page.locator(".theme-switch button")).to_have_count(2)
+            expect(light).to_have_attribute("aria-pressed","true")
             page.emulate_media(color_scheme="light")
             dark.click()
             expect(root).to_have_attribute("data-theme","dark")
@@ -32,10 +32,10 @@ def main():
             expect(root).to_have_attribute("data-theme","light")
             expect(root).to_have_css("color-scheme","light")
             expect(page.locator("body")).to_have_css("background-color","rgb(248, 245, 239)")
-            system.click()
-            expect(root).to_have_attribute("data-theme","dark")
             page.emulate_media(color_scheme="light")
             expect(root).to_have_attribute("data-theme","light")
+            page.reload()
+            expect(light).to_have_attribute("aria-pressed","true")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             expect(page.get_by_role("button",name="Modo mover")).to_have_attribute("aria-pressed","false")
             expect(page.locator(".calendar .cell")).to_have_count(42 if view=="triweek" else 14)

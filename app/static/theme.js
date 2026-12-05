@@ -1,15 +1,17 @@
-/* Apply before the stylesheet is loaded, so a saved theme never flashes the wrong palette. */
+/* Resolve the initial theme before CSS loads; thereafter the choice is manual. */
 (() => {
   const key = 'mealio-theme';
-  const system = matchMedia('(prefers-color-scheme: dark)');
-  const modes = ['light','system','dark'];
-  let preference = 'system';
+  const modes = ['light','dark'];
+  let preference = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   try {
     const saved = localStorage.getItem(key);
     if (modes.includes(saved)) preference = saved;
-  } catch (_) { /* Storage may be disabled; theme still works for this session. */ }
+    // Migrate the former automatic preference to its currently resolved theme.
+    localStorage.setItem(key, preference);
+  } catch (_) {}
   function apply() {
-    document.documentElement.dataset.theme = preference === 'system' ? (system.matches ? 'dark' : 'light') : preference;
+    document.documentElement.dataset.theme = preference;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', preference === 'dark' ? '#25211e' : '#fffdf9');
   }
   window.mealioTheme = {
     get preference() { return preference; },
@@ -20,6 +22,5 @@
       apply();
     }
   };
-  system.addEventListener('change', apply);
   apply();
 })();

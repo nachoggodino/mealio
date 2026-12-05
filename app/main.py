@@ -312,4 +312,9 @@ def health():
 def frontend():
     return FileResponse(STATIC / "index.html")
 
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return FileResponse(STATIC / "sw.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
 app.mount("/static",StaticFiles(directory=STATIC,check_dir=False),name="static")
