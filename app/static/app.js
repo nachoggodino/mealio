@@ -20,7 +20,7 @@ async function api(path, method='GET', body) {
 document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
   today:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),
   anchor:dateKey(new Date()), page:'calendar',view:'week', slots:['lunch','dinner'], dishes:[],plans:[],menu:[], search:'',
-  moving:false,selected:null,error:'',message:'',dialogError:'',loadVersion:0,
+  moving:false,selected:null,gesture:null,ignoreClickUntil:0,wheelAt:0,wheelDelta:0,wheelReset:0,pickerSearch:'',pickerFilters:[],editingArchivedCount:0,error:'',message:'',dialogError:'',loadVersion:0,
   cell:{date:dateKey(new Date()),slot:'lunch',dish_id:''},dishForm:{ingredients:[],kind:'meal',rules:{weekdays:[],weekend:false,first_days:null}},planForm:{dish_ids:[],kind:'week'},
   applying:null,applyStart:'',applyMode:'fill',preview:null,
   async init(){this.route();window.addEventListener('popstate',()=>{this.route();this.loadMenu()});await this.run(async()=>{await this.refreshCatalog();await this.loadMenu()})},
@@ -40,13 +40,16 @@ document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
     const change=()=>{history.pushState({},'',path);this.route();this.run(()=>this.loadMenu());return this.$nextTick()};
     if(document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches)document.startViewTransition(change);else change();
   },
+  swipeStart(e){if(e.pointerType==='mouse'||!e.isPrimary){this.gesture=null;return}this.gesture={id:e.pointerId,x:e.clientX,y:e.clientY}},
+  swipeEnd(e){const g=this.gesture;this.gesture=null;if(!g||g.id!==e.pointerId)return;const x=e.clientX-g.x,y=e.clientY-g.y;if(Math.abs(x)<60||Math.abs(x)<Math.abs(y)*1.5)return;this.ignoreClickUntil=performance.now()+450;this.shift(x<0?1:-1)},
+  wheelNavigate(e){if(Math.abs(e.deltaX)<=Math.abs(e.deltaY)||!e.deltaX)return;const now=performance.now();if(now-this.wheelReset>180)this.wheelDelta=0;this.wheelReset=now;if(now-this.wheelAt<450)return;this.wheelDelta+=e.deltaX*(e.deltaMode===1?16:e.deltaMode===2?window.innerWidth:1);if(Math.abs(this.wheelDelta)>=60){const direction=Math.sign(this.wheelDelta);this.wheelDelta=0;this.wheelAt=now;this.shift(direction)}},
   shift(n){this.go(this.view,addDays(this.anchor,n*(this.view==='day'?1:this.view==='week'?7:21)))},
   get start(){return this.view==='day'?this.anchor:monday(this.anchor)},
   get end(){return addDays(this.start,this.view==='day'?0:this.view==='week'?6:20)},
   get weeks(){const count=this.view==='triweek'?3:1;return Array.from({length:count},(_,w)=>Array.from({length:this.view==='day'?1:7},(_,d)=>addDays(this.start,w*7+d)))},
   get rangeLabel(){const a=dateObj(this.start),b=dateObj(this.end);const month=s=>this.format(s,{month:'short'}).replace('.','');if(this.start===this.end)return a.getDate()+' '+month(this.start)+' '+a.getFullYear();if(a.getFullYear()!==b.getFullYear())return a.getDate()+' '+month(this.start)+' '+a.getFullYear()+' – '+b.getDate()+' '+month(this.end)+' '+b.getFullYear();return a.getDate()+(a.getMonth()===b.getMonth()?'':' '+month(this.start))+' – '+b.getDate()+' '+month(this.end)+' '+b.getFullYear()},
   weekLabel(week){return this.format(week[0],{day:'numeric',month:'short'}).replace('.','')+' – '+this.format(week[6],{day:'numeric',month:'short'}).replace('.','')},
-  dishTone(d){if(!d)return 'tone-empty';if(d.kind==='event')return 'tone-event';const text=(d.tags.join(' ')+' '+d.name).toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');if(/pescado|salmon|merluza|atun|bacalao|marisco/.test(text))return 'tone-sea';if(/vegetariano|verdura|ensalada|calabaza|aguacate|legumbre|lenteja/.test(text))return 'tone-leaf';if(/pollo|carne|ternera|cerdo|albondiga/.test(text))return 'tone-rose';if(/pasta|pizza|arroz|paella|pan|sandwich/.test(text))return 'tone-grain';if(/huevo|tortilla/.test(text))return 'tone-egg';return ['tone-grain','tone-leaf','tone-sea','tone-rose','tone-egg','tone-plum'][Math.abs(d.id)%6]},
+  dishTone(d){if(!d)return 'tone-empty';if(d.kind==='event')return 'tone-event';const text=(d.tags.join(' ')+' '+d.name).toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');if(/pescado|salmon|merluza|atun|bacalao|marisco/.test(text))return 'tone-sea';if(/vegetariano|verdura|ensalada|calabaza|aguacate|legumbre|lenteja/.test(text))return 'tone-leaf';if(/pollo|carne|ternera|cerdo|albondiga/.test(text))return 'tone-rose';if(/pasta|pizza|arroz|paella|pan|sandwich/.test(text))return 'tone-grain';if(/huevo|tortilla/.test(text))return 'tone-egg';return ['tone-grain','tone-leaf','tone-sea','tone-rose','tone-egg','tone-plum'][Math.abs(d.id)%6]},
   
   format(s,opts){return validDate(s)?dateObj(s).toLocaleDateString('es-ES',opts):''},
   isoWeek(s){return iso(s).slice(-2)},
@@ -54,17 +57,27 @@ document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
   async loadMenu(){const version=++this.loadVersion;const rows=await api('/menu?from='+this.start+'&to='+this.end);if(version===this.loadVersion)this.menu=rows},
   dishAt(day,slot){return this.dishes.find(d=>d.id===this.menu.find(i=>i.date===day&&i.slot===slot)?.dish_id)},
   cellClass(day,slot){const d=this.dishAt(day,slot);return {[this.dishTone(d)]:true,[slot]:true,empty:!d,event:d?.kind==='event',selected:this.selected?.date===day&&this.selected?.slot===slot,moving:this.moving}},
-  cellClick(day,slot){if(this.moving){if(this.selected){const source=this.selected;this.selected=null;if(source.date!==day||source.slot!==slot)this.swap(source,{date:day,slot})}else this.selected={date:day,slot};return}
-    this.cell={date:day,slot,dish_id:String(this.dishAt(day,slot)?.id||'')};const open=()=>{this.$refs.cellDialog.showModal()};
+  cellClick(day,slot){if(performance.now()<this.ignoreClickUntil)return;if(this.moving){if(this.selected){const source=this.selected;this.selected=null;if(source.date!==day||source.slot!==slot)this.swap(source,{date:day,slot})}else this.selected={date:day,slot};return}
+    this.pickerSearch='';this.pickerFilters=[slot];this.cell={date:day,slot,dish_id:String(this.dishAt(day,slot)?.id||'')};const open=()=>{this.$refs.cellDialog.showModal()};
     if(document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches)document.startViewTransition(open);else open()},
   async swap(source,target){await this.run(async()=>{await api('/menu/swap','POST',{source,target});await this.loadMenu()})},
   async saveCell(){await this.run(async()=>{await api('/menu/'+this.cell.date+'/'+this.cell.slot,'PUT',{dish_id:this.cell.dish_id?Number(this.cell.dish_id):null});this.$refs.cellDialog.close();await this.loadMenu()},true)},
-  get filteredDishes(){const q=this.search.toLowerCase();return this.dishes.filter(d=>(d.name+' '+d.tags.join(' ')).toLowerCase().includes(q))},
+  normalizeSearch(text){return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')},
+  matchesDish(d,q){return this.normalizeSearch(d.name+' '+d.tags.join(' ')).includes(this.normalizeSearch(q.trim()))},
+  get activeDishes(){return this.dishes.filter(d=>!d.archived).sort((a,b)=>b.id-a.id)},
+  get filteredDishes(){return this.dishes.filter(d=>this.matchesDish(d,this.search)).sort((a,b)=>Number(!!a.archived)-Number(!!b.archived)||b.id-a.id)},
+  get activeCatalog(){return this.filteredDishes.filter(d=>!d.archived)},
+  get archivedCatalog(){return this.filteredDishes.filter(d=>d.archived)},
+  get pickerDishes(){return this.activeDishes.filter(d=>this.matchesDish(d,this.pickerSearch)&&(!this.pickerFilters.length||d.default_slot==='any'||this.pickerFilters.includes(d.default_slot)))},
+  get currentArchived(){return this.dishes.some(d=>d.id===Number(this.cell.dish_id)&&d.archived)},
+  togglePickerFilter(id){this.pickerFilters=this.pickerFilters.includes(id)?this.pickerFilters.filter(s=>s!==id):[...this.pickerFilters,id]},
+  archivedPlanCount(p){return p.dish_ids.filter(id=>this.dishes.some(d=>d.id===id&&d.archived)).length},
+  async archiveDish(d,archived){await this.run(async()=>{await api('/dishes/'+d.id+'/archive','PATCH',{archived});await this.refreshCatalog();this.message=archived?'Plato archivado':'Plato recuperado'})},
   editDish(d){this.dishForm=d?{...clone(d),tagText:d.tags.join(', '),rules:{weekdays:[],weekend:false,first_days:null,...clone(d.rules||{})}}:{name:'',kind:'meal',default_slot:'any',tagText:'',ingredients:[],rules:{weekdays:[],weekend:false,first_days:null}};this.$refs.dishDialog.showModal()},
   toggleWeekday(index){const a=this.dishForm.rules.weekdays;const i=a.indexOf(index);if(i<0)a.push(index);else a.splice(i,1)},
   async saveDish(){await this.run(async()=>{const f=this.dishForm;await api('/dishes'+(f.id?'/'+f.id:''),f.id?'PUT':'POST',{name:f.name,kind:f.kind,default_slot:f.default_slot,tags:f.tagText.split(',').map(t=>t.trim()).filter(Boolean),rules:{...f.rules,first_days:f.rules.first_days?Number(f.rules.first_days):null},ingredients:f.kind==='meal'?f.ingredients:[]});await this.refreshCatalog();this.$refs.dishDialog.close();this.message='Plato guardado'},true)},
   async deleteDish(){if(!confirm('¿Eliminar este plato?'))return;await this.run(async()=>{await api('/dishes/'+this.dishForm.id,'DELETE');await this.refreshCatalog();this.$refs.dishDialog.close()},true)},
-  editPlan(p){this.planForm=p?clone(p):{name:'',kind:'week',dish_ids:[]};this.$refs.planDialog.showModal()},
+  editPlan(p){this.editingArchivedCount=p?this.archivedPlanCount(p):0;this.planForm=p?{...clone(p),dish_ids:p.dish_ids.filter(id=>this.activeDishes.some(d=>d.id===id))}:{name:'',kind:'week',dish_ids:[]};this.$refs.planDialog.showModal()},
   get capacity(){return this.planForm.kind==='week'?14:42},
   get counts(){const c={lunch:0,dinner:0,any:0};for(const id of this.planForm.dish_ids){const d=this.dishes.find(d=>d.id===id);if(d)c[d.default_slot]++}return c},
   get planValid(){return this.planForm.dish_ids.length<=this.capacity&&this.counts.lunch<=this.capacity/2&&this.counts.dinner<=this.capacity/2},

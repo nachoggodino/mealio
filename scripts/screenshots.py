@@ -95,7 +95,7 @@ def capture():
         shot(mobile,"09-mobile-plan-preview")
         tablet=page_for(1180,820)
         tri(tablet); shot(tablet,"10-tablet-landscape-three-weeks")
-        button(tablet,"↔ Mover")
+        button(tablet,"Modo mover")
         tablet.locator(".calendar .cell").first.click()
         shot(tablet,"11-tablet-move-mode")
         portrait=page_for(820,1180)

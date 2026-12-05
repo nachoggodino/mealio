@@ -58,3 +58,5 @@ Para una copia consistente en frío, para el contenedor (docker compose stop), r
 ## Retención y demo
 
 El calendario conserva como máximo seis meses naturales anteriores y posteriores a hoy (Europe/Madrid). Se limpia al iniciar, cada hora y al consultar el menú; no admite nuevas asignaciones fuera de ese intervalo. La migración elimina la columna antigua de horas de descongelación; realiza un backup antes de actualizar una instalación existente. La demo conserva los datos en localStorage y no utiliza Telegram.
+
+Los platos archivados permanecen en el catálogo, calendario y plantillas existentes, pero no se ofrecen en los selectores y se omiten al generar un plan. Desarchivar recupera su disponibilidad. Editar y guardar un plan retira explícitamente sus referencias archivadas. Desliza horizontalmente para cambiar de periodo; el scroll vertical sigue disponible.
