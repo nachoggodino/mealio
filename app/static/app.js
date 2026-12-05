@@ -20,7 +20,7 @@ async function api(path, method='GET', body) {
 document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
   today:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),
   anchor:dateKey(new Date()), page:'calendar',view:'week', slots:['lunch','dinner'], dishes:[],plans:[],menu:[], search:'',
-  moving:false,selected:null,gesture:null,ignoreClickUntil:0,wheelAt:0,wheelDelta:0,wheelReset:0,pickerSearch:'',pickerFilters:[],editingArchivedCount:0,error:'',message:'',dialogError:'',loadVersion:0,
+  moving:false,selected:null,gesture:null,ignoreClickUntil:0,wheelLatched:false,wheelDelta:0,wheelReset:0,pickerSearch:'',pickerFilters:[],editingArchivedCount:0,error:'',message:'',dialogError:'',loadVersion:0,
   cell:{date:dateKey(new Date()),slot:'lunch',dish_id:''},dishForm:{ingredients:[],kind:'meal',rules:{weekdays:[],weekend:false,first_days:null}},planForm:{dish_ids:[],kind:'week'},
   applying:null,applyStart:'',applyMode:'fill',preview:null,
   async init(){this.route();window.addEventListener('popstate',()=>{this.route();this.loadMenu()});await this.run(async()=>{await this.refreshCatalog();await this.loadMenu()})},
@@ -42,7 +42,7 @@ document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
   },
   swipeStart(e){if(e.pointerType==='mouse'||!e.isPrimary){this.gesture=null;return}this.gesture={id:e.pointerId,x:e.clientX,y:e.clientY}},
   swipeEnd(e){const g=this.gesture;this.gesture=null;if(!g||g.id!==e.pointerId)return;const x=e.clientX-g.x,y=e.clientY-g.y;if(Math.abs(x)<60||Math.abs(x)<Math.abs(y)*1.5)return;this.ignoreClickUntil=performance.now()+450;this.shift(x<0?1:-1)},
-  wheelNavigate(e){if(Math.abs(e.deltaX)<=Math.abs(e.deltaY)||!e.deltaX)return;const now=performance.now();if(now-this.wheelReset>180)this.wheelDelta=0;this.wheelReset=now;if(now-this.wheelAt<450)return;this.wheelDelta+=e.deltaX*(e.deltaMode===1?16:e.deltaMode===2?window.innerWidth:1);if(Math.abs(this.wheelDelta)>=60){const direction=Math.sign(this.wheelDelta);this.wheelDelta=0;this.wheelAt=now;this.shift(direction)}},
+  wheelNavigate(e){if(Math.abs(e.deltaX)<=Math.abs(e.deltaY)||!e.deltaX)return;const now=performance.now();if(now-this.wheelReset>220){this.wheelDelta=0;this.wheelLatched=false}this.wheelReset=now;if(this.wheelLatched)return;this.wheelDelta+=e.deltaX*(e.deltaMode===1?16:e.deltaMode===2?window.innerWidth:1);if(Math.abs(this.wheelDelta)>=60){const direction=Math.sign(this.wheelDelta);this.wheelDelta=0;this.wheelLatched=true;this.shift(direction)}},
   shift(n){this.go(this.view,addDays(this.anchor,n*(this.view==='day'?1:this.view==='week'?7:21)))},
   get start(){return this.view==='day'?this.anchor:monday(this.anchor)},
   get end(){return addDays(this.start,this.view==='day'?0:this.view==='week'?6:20)},
@@ -58,7 +58,7 @@ document.addEventListener('alpine:init',()=>Alpine.data('mealio',()=>({
   dishAt(day,slot){return this.dishes.find(d=>d.id===this.menu.find(i=>i.date===day&&i.slot===slot)?.dish_id)},
   cellClass(day,slot){const d=this.dishAt(day,slot);return {[this.dishTone(d)]:true,[slot]:true,empty:!d,event:d?.kind==='event',selected:this.selected?.date===day&&this.selected?.slot===slot,moving:this.moving}},
   cellClick(day,slot){if(performance.now()<this.ignoreClickUntil)return;if(this.moving){if(this.selected){const source=this.selected;this.selected=null;if(source.date!==day||source.slot!==slot)this.swap(source,{date:day,slot})}else this.selected={date:day,slot};return}
-    this.pickerSearch='';this.pickerFilters=[slot];this.cell={date:day,slot,dish_id:String(this.dishAt(day,slot)?.id||'')};const open=()=>{this.$refs.cellDialog.showModal()};
+    this.pickerSearch='';this.pickerFilters=[];this.cell={date:day,slot,dish_id:String(this.dishAt(day,slot)?.id||'')};const open=()=>{this.$refs.cellDialog.showModal()};
     if(document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches)document.startViewTransition(open);else open()},
   async swap(source,target){await this.run(async()=>{await api('/menu/swap','POST',{source,target});await this.loadMenu()})},
   async saveCell(){await this.run(async()=>{await api('/menu/'+this.cell.date+'/'+this.cell.slot,'PUT',{dish_id:this.cell.dish_id?Number(this.cell.dish_id):null});this.$refs.cellDialog.close();await this.loadMenu()},true)},

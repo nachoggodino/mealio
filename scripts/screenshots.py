@@ -80,6 +80,8 @@ def capture():
         mobile.locator(".calendar .cell").first.click()
         expect(mobile.locator("dialog[open]")).to_be_visible()
         shot(mobile,"04-mobile-meal-detail")
+        mobile.locator("dialog[open]").get_by_role("button",name="Comida",exact=True).click()
+        shot(mobile,"16-mobile-meal-picker-filter")
         mobile.locator("dialog[open]").get_by_role("button",name="Cerrar").click()
         button(mobile,"Platos"); shot(mobile,"05-mobile-dishes")
         mobile.locator(".catalog .entry").filter(has_text="Pollo al curry").get_by_role("button",name="Editar").click()
