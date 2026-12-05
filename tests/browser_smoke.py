@@ -49,12 +49,16 @@ def main():
             assert abs(before["y"]-after["y"])<2 and abs(before["height"]-after["height"])<2
             dialog.get_by_role("button",name="Comida",exact=True).click()
             expect(dialog.get_by_role("button",name="Comida",exact=True)).to_have_attribute("aria-pressed","true")
-            assert dialog.get_by_role("button",name="Comida",exact=True).evaluate("(e)=>getComputedStyle(e).backgroundColor")!="rgba(0, 0, 0, 0)"
+            # The background transitions for 150 ms; use Playwright's retrying CSS assertion.
+            primary_color="rgb(255, 136, 75)" if page.evaluate("matchMedia('(prefers-color-scheme: dark)').matches") else "rgb(205, 70, 20)"
+            expect(dialog.get_by_role("button",name="Comida",exact=True)).to_have_css("background-color",primary_color)
             if width<500:
                 page.set_viewport_size({"width":width,"height":height})
             expect(dialog.get_by_role("button",name=name+" Ambas")).to_be_visible()
             dialog.get_by_role("button",name="Comida",exact=True).click()
+            expect(dialog.get_by_role("button",name="Comida",exact=True)).to_have_css("background-color","rgba(0, 0, 0, 0)")
             dialog.get_by_role("button",name="Cena",exact=True).click()
+            expect(dialog.get_by_role("button",name="Cena",exact=True)).to_have_css("background-color",primary_color)
             expect(dialog.get_by_role("button",name=name+" Ambas")).to_be_visible()
             dialog.get_by_role("button",name=name+" Ambas").click()
             dialog.get_by_role("button",name="Guardar",exact=True).click()
