@@ -40,6 +40,14 @@
     if(quality.rules>=1000000)fail('No hay suficientes huecos compatibles');
     return {items:best.flatMap((r,j)=>rows[r]?[{date:cells[j].date,slot:cells[j].slot,dish_id:rows[r].id}]:[]),repetitions:quality.repetitions,rule_violations:quality.rules};
   }
+  function legacyCategory(name,tags=[]){
+    const text=[name,...tags].join(' ').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
+    if(/pescado|salmon|merluza|atun|bacalao|marisco|sardina|dorada|lubina/.test(text))return 'fish';
+    if(/pollo/.test(text))return 'chicken';
+    if(/carne|ternera|cerdo|albondiga|jamon|chorizo|cordero|bacon/.test(text))return 'meat';
+    if(/vegetariano|vegano|verdura|ensalada|calabaza|aguacate|legumbre|lenteja/.test(text))return 'vegetarian';
+    return null;
+  }
   function seed(){
     const records=[
       ['Lentejas estofadas','lunch','Legumbres'],['Pollo al curry','lunch','Pollo','Pechuga de pollo',12],
@@ -51,7 +59,7 @@
       ['Merluza con patatas','dinner','Pescado','Merluza',12],['Sándwich de aguacate','dinner','Rápido'],
       ['Comer fuera','any',''],['Cena con amigos','any','']
     ];
-    const dishes=records.map(([name,default_slot,tag,ingredient,hours],i)=>({id:i+1,name,kind:i>=14?'event':'meal',default_slot,rules:{weekdays:[],weekend:false,first_days:null},tags:tag?[tag]:[],ingredients:ingredient?[{id:1,name:ingredient,needs_defrost:true}]:[]}));
+    const dishes=records.map(([name,default_slot,tag,ingredient,hours],i)=>({id:i+1,name,kind:i>=14?'event':'meal',default_slot,rules:{weekdays:[],weekend:false,first_days:null},category:i>=14?null:legacyCategory(name,tag?[tag]:[]),ingredients:ingredient?[{id:1,name:ingredient,needs_defrost:true}]:[]}));
     const ids=dishes.slice(0,14).map(d=>d.id);
     const plans=[{id:1,name:'Semana de clásicos',kind:'week',dish_ids:ids},{id:2,name:'Menú de tres semanas',kind:'triweek',dish_ids:[...ids,...ids,...ids.slice(0,12),15,16]}];
     const state={dishes,plans,menu:[]};
@@ -60,7 +68,7 @@
   }
   function monthShift(s,n){const d=date(s),day=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+n);const end=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();d.setDate(Math.min(day,end));return key(d)}
   function windowCheck(a,b=a){if(a<monthShift(today(),-6)||b>monthShift(today(),6))fail('El calendario admite seis meses anteriores y posteriores a hoy')}
-  function load(){const saved=localStorage.getItem(KEY);if(saved){const s=JSON.parse(saved);for(const d of s.dishes){d.archived=!!d.archived;d.rules={weekdays:[],weekend:false,first_days:null,...d.rules};for(const i of d.ingredients)delete i.defrost_hours}const low=monthShift(today(),-6),high=monthShift(today(),6);s.menu=s.menu.filter(i=>i.date>=low&&i.date<=high);save(s);return s}const s=seed();save(s);return s}
+  function load(){const saved=localStorage.getItem(KEY);if(saved){const s=JSON.parse(saved);for(const d of s.dishes){d.archived=!!d.archived;if(!('category' in d))d.category=d.kind==='meal'?legacyCategory(d.name,d.tags||[]):null;delete d.tags;d.rules={weekdays:[],weekend:false,first_days:null,...d.rules};for(const i of d.ingredients)delete i.defrost_hours}const low=monthShift(today(),-6),high=monthShift(today(),6);s.menu=s.menu.filter(i=>i.date>=low&&i.date<=high);save(s);return s}const s=seed();save(s);return s}
   function save(s){localStorage.setItem(KEY,JSON.stringify(s))}
   function setCell(s,day,slot,id){
     windowCheck(day);
@@ -84,7 +92,8 @@
       }else{
         if(!body.name.trim())fail('Nombre vacío');
         if(method==='PUT')requireItem(s.dishes,id);
-        result={...body,archived:method==='PUT'?!!requireItem(s.dishes,id).archived:false,id:method==='PUT'?+id:nextId(s.dishes),name:body.name.trim(),ingredients:body.kind==='meal'?body.ingredients.map((i,n)=>({...i,id:n+1})):[]};
+        if(body.category!=null&&!['meat','fish','chicken','vegetarian'].includes(body.category))fail('Categoría inválida');
+        result={...body,category:body.kind==='meal'?(body.category??null):null,archived:method==='PUT'?!!requireItem(s.dishes,id).archived:false,id:method==='PUT'?+id:nextId(s.dishes),name:body.name.trim(),ingredients:body.kind==='meal'?body.ingredients.map((i,n)=>({...i,id:n+1})):[]};
         s.dishes=s.dishes.filter(d=>d.id!==result.id);s.dishes.push(result);
       }
     }else if(resource==='plans'){

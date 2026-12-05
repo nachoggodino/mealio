@@ -1,4 +1,7 @@
 import os
+import json
+import re
+import unicodedata
 import calendar
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -9,7 +12,7 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS dishes (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('meal','event')),
- default_slot TEXT NOT NULL CHECK(default_slot IN ('lunch','dinner','any')), tags TEXT NOT NULL DEFAULT '[]', rules TEXT NOT NULL DEFAULT '{}', archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
+ default_slot TEXT NOT NULL CHECK(default_slot IN ('lunch','dinner','any')), category TEXT CHECK(category IN ('meat','fish','chicken','vegetarian')), rules TEXT NOT NULL DEFAULT '{}', archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
 );
 CREATE TABLE IF NOT EXISTS dish_ingredients (
  id INTEGER PRIMARY KEY, dish_id INTEGER NOT NULL REFERENCES dishes(id) ON DELETE CASCADE,
@@ -65,11 +68,37 @@ def init_db():
         db.execute("BEGIN IMMEDIATE")
         if "rules" not in {r["name"] for r in db.execute("PRAGMA table_info(dishes)")}:
             db.execute("ALTER TABLE dishes ADD COLUMN rules TEXT NOT NULL DEFAULT '{}'")
+        columns={r["name"] for r in db.execute("PRAGMA table_info(dishes)")}
+        if "category" not in columns:
+            db.execute("ALTER TABLE dishes ADD COLUMN category TEXT CHECK(category IN ('meat','fish','chicken','vegetarian'))")
+            if "tags" in columns:
+                for dish in db.execute("SELECT id,name,kind,tags FROM dishes").fetchall():
+                    try:
+                        tags=json.loads(dish["tags"])
+                    except (ValueError,TypeError):
+                        tags=[]
+                    db.execute("UPDATE dishes SET category=? WHERE id=?",
+                               (legacy_category(dish["name"],tags) if dish["kind"]=="meal" else None,dish["id"]))
+        if "tags" in columns:
+            db.execute("ALTER TABLE dishes DROP COLUMN tags")
         if "archived" not in {r["name"] for r in db.execute("PRAGMA table_info(dishes)")}:
             db.execute("ALTER TABLE dishes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))")
         if "defrost_hours" in {r["name"] for r in db.execute("PRAGMA table_info(dish_ingredients)")}:
             db.execute("ALTER TABLE dish_ingredients DROP COLUMN defrost_hours")
         prune(db)
+
+def legacy_category(name, tags):
+    """Infer a category once when migrating; never classify new dishes automatically."""
+    text=unicodedata.normalize("NFD"," ".join([name,*tags]).lower())
+    text="".join(c for c in text if not unicodedata.combining(c))
+    for category,pattern in (
+        ("fish",r"pescado|salmon|merluza|atun|bacalao|marisco|sardina|dorada|lubina"),
+        ("chicken",r"pollo"),
+        ("meat",r"carne|ternera|cerdo|albondiga|jamon|chorizo|cordero|bacon"),
+        ("vegetarian",r"vegetariano|vegano|verdura|ensalada|calabaza|aguacate|legumbre|lenteja"),
+    ):
+        if re.search(pattern,text): return category
+    return None
 
 def madrid_today():
     return datetime.now(ZoneInfo("Europe/Madrid")).date()

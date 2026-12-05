@@ -99,3 +99,28 @@ def test_archive_keeps_history_and_excludes_new_assignments(client):
     assert client.post("/api/plans",json={"name":"Bad","kind":"week","dish_ids":[a]}).status_code==422
     assert client.patch(f"/api/dishes/{a}/archive",json={"archived":False}).json()["archived"] is False
     assert client.put("/api/menu/2026-12-08/dinner",json={"dish_id":a}).status_code==200
+
+def test_categories_optional_and_exclusive(client):
+    a=client.post("/api/dishes",json={"name":"Pollo","category":"chicken"})
+    assert a.status_code==201
+    d=a.json()
+    assert d["category"]=="chicken" and "tags" not in d
+    assert client.put(f"/api/dishes/{d['id']}",json={"name":"Pollo","category":None}).json()["category"] is None
+    assert client.post("/api/dishes",json={"name":"A","category":"invalid"}).status_code==422
+    assert client.post("/api/dishes",json={"name":"A","category":["meat","fish"]}).status_code==422
+    assert client.post("/api/dishes",json={"name":"Fuera","kind":"event","category":"fish"}).json()["category"] is None
+
+def test_category_migration(tmp_path,monkeypatch):
+    from app.db import connect,init_db
+    path=tmp_path/"legacy.sqlite3"
+    monkeypatch.setenv("MEALIO_DB",str(path))
+    with connect(True) as db:
+        db.execute("""CREATE TABLE dishes (id INTEGER PRIMARY KEY,name TEXT NOT NULL,
+            kind TEXT NOT NULL,default_slot TEXT NOT NULL,tags TEXT NOT NULL DEFAULT '[]')""")
+        db.execute("INSERT INTO dishes VALUES (1,'Pollo al curry','meal','any','[\"Arroz\"]')")
+        db.execute("INSERT INTO dishes VALUES (2,'Pizza','meal','any','[]')")
+    init_db()
+    with connect() as db:
+        assert [(r["id"],r["category"]) for r in db.execute("SELECT * FROM dishes ORDER BY id")]==[(1,"chicken"),(2,None)]
+        assert "tags" not in {r["name"] for r in db.execute("PRAGMA table_info(dishes)")}
+    init_db()

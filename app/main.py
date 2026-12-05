@@ -61,7 +61,7 @@ class Dish(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: Literal["meal", "event"] = "meal"
     default_slot: Literal["lunch", "dinner", "any"] = "any"
-    tags: list[str] = Field(default_factory=list, max_length=20)
+    category: Literal["meat", "fish", "chicken", "vegetarian"] | None = None
     rules: Rules = Field(default_factory=Rules)
     ingredients: list[Ingredient] = Field(default_factory=list, max_length=100)
 
@@ -102,7 +102,6 @@ def dish_rows(db):
     for row in db.execute("SELECT * FROM dishes ORDER BY archived,id DESC"):
         d = dict(row)
         d["archived"] = bool(d["archived"])
-        d["tags"] = json.loads(d["tags"])
         d["rules"] = json.loads(d["rules"])
         d["ingredients"] = []
         result[d["id"]] = d
@@ -118,12 +117,12 @@ def require(mapping, key):
     return mapping[key]
 
 def save_dish(db, dish, dish_id=None):
-    values = (dish.name.strip(), dish.kind, dish.default_slot, json.dumps(dish.tags, ensure_ascii=False), dish.rules.model_dump_json())
+    values = (dish.name.strip(), dish.kind, dish.default_slot, dish.category if dish.kind=="meal" else None, dish.rules.model_dump_json())
     if not values[0] or any(not i.name.strip() for i in dish.ingredients):
         raise HTTPException(422, "Los nombres no pueden estar vacíos")
     if dish_id is None:
-        dish_id = db.execute("INSERT INTO dishes(name,kind,default_slot,tags,rules) VALUES (?,?,?,?,?)", values).lastrowid
-    elif not db.execute("UPDATE dishes SET name=?,kind=?,default_slot=?,tags=?,rules=? WHERE id=?", (*values,dish_id)).rowcount:
+        dish_id = db.execute("INSERT INTO dishes(name,kind,default_slot,category,rules) VALUES (?,?,?,?,?)", values).lastrowid
+    elif not db.execute("UPDATE dishes SET name=?,kind=?,default_slot=?,category=?,rules=? WHERE id=?", (*values,dish_id)).rowcount:
         raise HTTPException(404, "Plato no encontrado")
     db.execute("DELETE FROM dish_ingredients WHERE dish_id=?", (dish_id,))
     if dish.kind == "meal":
