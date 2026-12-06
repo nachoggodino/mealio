@@ -23,8 +23,8 @@ def main():
             dark.click()
             expect(root).to_have_attribute("data-theme","dark")
             expect(root).to_have_css("color-scheme","dark")
-            expect(page.locator('meta[name="theme-color"]')).to_have_attribute("content","#39342f")
-            expect(page.locator("body")).to_have_css("background-color","rgb(48, 44, 40)")
+            expect(page.locator('meta[name="theme-color"]')).to_have_attribute("content","#514b45")
+            expect(page.locator("body")).to_have_css("background-color","rgb(73, 67, 62)")
             page.reload()
             expect(dark).to_have_attribute("aria-pressed","true")
             expect(root).to_have_attribute("data-theme","dark")
@@ -32,8 +32,8 @@ def main():
             light.click()
             expect(root).to_have_attribute("data-theme","light")
             expect(root).to_have_css("color-scheme","light")
-            expect(page.locator('meta[name="theme-color"]')).to_have_attribute("content","#f3efe8")
-            expect(page.locator("body")).to_have_css("background-color","rgb(238, 234, 226)")
+            expect(page.locator('meta[name="theme-color"]')).to_have_attribute("content","#ddd6ca")
+            expect(page.locator("body")).to_have_css("background-color","rgb(213, 206, 194)")
             page.emulate_media(color_scheme="light")
             expect(root).to_have_attribute("data-theme","light")
             page.reload()
@@ -82,7 +82,7 @@ def main():
             dialog.get_by_role("button",name="Comida",exact=True).click()
             expect(dialog.get_by_role("button",name="Comida",exact=True)).to_have_attribute("aria-pressed","true")
             # The background transitions for 150 ms; use Playwright's retrying CSS assertion.
-            primary_color="rgb(229, 160, 120)" if page.evaluate("document.documentElement.dataset.theme === 'dark'") else "rgb(166, 66, 36)"
+            primary_color="rgb(242, 187, 151)" if page.evaluate("document.documentElement.dataset.theme === 'dark'") else "rgb(145, 59, 35)"
             expect(dialog.get_by_role("button",name="Comida",exact=True)).to_have_css("background-color",primary_color)
             if width<500:
                 page.set_viewport_size({"width":width,"height":height})
