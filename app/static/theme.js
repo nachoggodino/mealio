@@ -11,7 +11,7 @@
   } catch (_) {}
   function apply() {
     document.documentElement.dataset.theme = preference;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', preference === 'dark' ? '#25211e' : '#fffdf9');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', preference === 'dark' ? '#39342f' : '#f3efe8');
   }
   window.mealioTheme = {
     get preference() { return preference; },
