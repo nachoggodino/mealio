@@ -1,7 +1,7 @@
 /* Cache the application shell only. Never intercept API requests or mutations. */
 const DEMO = false;
 const PREFIX = 'mealio-shell-';
-const CACHE = PREFIX + 'v1-' + (DEMO ? 'demo' : 'server');
+const CACHE = PREFIX + 'v4-' + (DEMO ? 'demo' : 'server');
 const assets = ['/static/app.js','/static/style.css','/static/theme.js','/static/pwa.js',
   '/static/alpine.min.js','/static/manifest.webmanifest','/static/icons/favicon.svg',
   '/static/icons/favicon-32.png','/static/icons/apple-touch-icon.png','/static/icons/icon-192.png',
