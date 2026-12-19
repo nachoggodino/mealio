@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE TABLE IF NOT EXISTS defrost_reminders (
  date TEXT NOT NULL, slot TEXT NOT NULL, fingerprint TEXT NOT NULL, last_sent TEXT, confirmed INTEGER NOT NULL DEFAULT 0,
+ snoozed_until TEXT,
  PRIMARY KEY(date,slot)
 );
 CREATE TABLE IF NOT EXISTS bot_messages (
@@ -85,6 +86,8 @@ def init_db():
             db.execute("ALTER TABLE dishes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))")
         if "defrost_hours" in {r["name"] for r in db.execute("PRAGMA table_info(dish_ingredients)")}:
             db.execute("ALTER TABLE dish_ingredients DROP COLUMN defrost_hours")
+        if "snoozed_until" not in {r["name"] for r in db.execute("PRAGMA table_info(defrost_reminders)")}:
+            db.execute("ALTER TABLE defrost_reminders ADD COLUMN snoozed_until TEXT")
         prune(db)
 
 def legacy_category(name, tags):

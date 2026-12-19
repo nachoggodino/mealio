@@ -1,7 +1,9 @@
 from datetime import datetime,time,timedelta
 from zoneinfo import ZoneInfo
+
+import pytest
 from app.db import init_db,connect
-from app.notifications import pending,mark_sent,confirm_task,message,handle_update
+from app.notifications import pending,mark_sent,confirm_task,message,handle_update,reminder_keyboard
 
 def test_confirmation_and_hourly_retry(tmp_path,monkeypatch):
     monkeypatch.setenv("MEALIO_DB",str(tmp_path/"test.sqlite3"))
@@ -42,3 +44,46 @@ def test_reply_and_unauthorized_callback(tmp_path,monkeypatch):
     with connect() as db: assert db.execute("SELECT confirmed FROM defrost_reminders").fetchone()[0]==0
     handle_update({"message":{"chat":{"id":42},"text":"hecho","reply_to_message":{"message_id":123}}},"42",call)
     with connect() as db: assert db.execute("SELECT confirmed FROM defrost_reminders").fetchone()[0]==1
+
+@pytest.mark.parametrize(("hours", "button_index"), [(3, 0), (6, 1)])
+def test_snooze_persists_and_resumes_hourly_retries(tmp_path, monkeypatch, hours, button_index):
+    monkeypatch.setenv("MEALIO_DB", str(tmp_path / "test.sqlite3"))
+    init_db()
+    now=datetime.now(ZoneInfo("Europe/Madrid")).replace(hour=21, minute=0, second=0, microsecond=0)
+    day=now.date().isoformat()
+    schedule=(time(17), time(17))
+    with connect(True) as db:
+        db.execute("INSERT INTO dishes(id,name,kind,default_slot) VALUES (1,'Arroz','meal','any')")
+        db.execute("INSERT INTO dish_ingredients(dish_id,name,needs_defrost) VALUES (1,'Pollo',1), (1,'Arroz',0)")
+        db.execute("INSERT INTO menu VALUES (?, 'dinner',1)", (day,))
+
+    task,=pending(now, *schedule)
+    mark_sent(task, now, 123)
+    keyboard=reminder_keyboard(task)["inline_keyboard"]
+    assert keyboard[0][0]["text"]=="✅ Confirm"
+    button=keyboard[1][button_index]
+    assert button["text"]==f"🕒 +{hours} horas"
+    update={"callback_query": {"id": "x", "message": {"chat": {"id": 42}, "message_id": 123},
+                               "data": button["callback_data"]}}
+    calls=[]
+    call=lambda method,payload:calls.append((method,payload))
+    handle_update(update, "42", call, now=now)
+    assert calls[0][1]["text"]==f"Aviso pospuesto {hours} horas"
+    assert calls[1][1]["reply_markup"]=={"inline_keyboard": []}
+    handle_update(update, "42", call, now=now+timedelta(minutes=1))
+    init_db()
+
+    due=now+timedelta(hours=hours)
+    assert not pending(due-timedelta(seconds=1), *schedule)
+    task,=pending(due, *schedule)
+    mark_sent(task, due, 124)
+    handle_update(update, "42", call, now=due)
+    assert calls[-1][1]["text"]=="Aviso no válido"
+    assert not pending(due+timedelta(minutes=59), *schedule)
+    assert len(pending(due+timedelta(hours=1), *schedule))==1
+
+def test_freezer_message_format():
+    task={"date": "2029-06-12", "slot": "dinner", "dish": {"name": "Arroz",
+          "ingredients": [{"name": "Pollo", "needs_defrost": True},
+                          {"name": "Arroz", "needs_defrost": False}]}}
+    assert message(task)=="❄️ Descongelar ❄️\n\n📅 cena martes 12/06\n\n🍽️ Arroz\n\n❄️ Pollo"

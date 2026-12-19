@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import time as clock
-from datetime import datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 from .db import connect, init_db, prune
@@ -12,6 +12,8 @@ from .main import today_data
 
 LOG=logging.getLogger(__name__)
 TZ=ZoneInfo("Europe/Madrid")
+WEEKDAYS=("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+SNOOZE_HOURS={"snooze3": 3, "snooze6": 6}
 
 def fingerprint(item):
     payload=[item["dish_id"],item["dish"]["name"],sorted(i["name"] for i in item["dish"]["ingredients"] if i["needs_defrost"])]
@@ -20,6 +22,7 @@ def fingerprint(item):
 def pending(now, dinner_at, lunch_at):
     """Prepare tasks for today's dinner and tomorrow's lunch; keep unconfirmed tasks."""
     now=now.astimezone(TZ); day=now.date()
+    now_utc=now.astimezone(UTC)
     with connect(True) as db:
         prune(db,day)
         data=today_data(db,day)
@@ -29,7 +32,7 @@ def pending(now, dinner_at, lunch_at):
                 if item["slot"]!=slot or not any(i["needs_defrost"] for i in item["dish"]["ingredients"]): continue
                 fp=fingerprint(item)
                 db.execute("""INSERT INTO defrost_reminders(date,slot,fingerprint) VALUES (?,?,?)
-                    ON CONFLICT(date,slot) DO UPDATE SET fingerprint=excluded.fingerprint,last_sent=NULL,confirmed=0
+                    ON CONFLICT(date,slot) DO UPDATE SET fingerprint=excluded.fingerprint,last_sent=NULL,confirmed=0,snoozed_until=NULL
                     WHERE fingerprint!=excluded.fingerprint""",(item["date"],slot,fp))
         # Stale tasks must not prompt for food that has been removed or replaced.
         rows=db.execute("SELECT * FROM defrost_reminders WHERE confirmed=0").fetchall()
@@ -41,7 +44,10 @@ def pending(now, dinner_at, lunch_at):
             if not item or fingerprint(item)!=row["fingerprint"]:
                 db.execute("DELETE FROM defrost_reminders WHERE date=? AND slot=?",(row["date"],row["slot"]))
                 continue
-            if row["last_sent"] and now-datetime.fromisoformat(row["last_sent"])<timedelta(hours=1): continue
+            if row["snoozed_until"] and now_utc < datetime.fromisoformat(row["snoozed_until"]):
+                continue
+            if row["last_sent"] and now_utc - datetime.fromisoformat(row["last_sent"]) < timedelta(hours=1):
+                continue
             due.append(dict(row)|{"dish":item["dish"]})
         return due
 
@@ -49,21 +55,37 @@ def confirm_task(day,slot,fp):
     with connect(True) as db:
         return bool(db.execute("UPDATE defrost_reminders SET confirmed=1 WHERE date=? AND slot=? AND fingerprint=?",(day,slot,fp)).rowcount)
 
+def snooze_task(day, slot, fp, message_id, hours, now):
+    until=now.astimezone(UTC)+timedelta(hours=hours)
+    with connect(True) as db:
+        return bool(db.execute("""UPDATE defrost_reminders SET snoozed_until=?
+            WHERE date=? AND slot=? AND fingerprint=? AND confirmed=0 AND snoozed_until IS NULL
+            AND ?=(SELECT MAX(message_id) FROM bot_messages WHERE date=? AND slot=? AND fingerprint=?)""",
+            (until.isoformat(),day,slot,fp,message_id,day,slot,fp)).rowcount)
+
 def mark_sent(task,now,message_id=None):
     with connect(True) as db:
-        db.execute("UPDATE defrost_reminders SET last_sent=? WHERE date=? AND slot=? AND fingerprint=?",
+        db.execute("UPDATE defrost_reminders SET last_sent=?,snoozed_until=NULL WHERE date=? AND slot=? AND fingerprint=?",
                    (now.isoformat(),task["date"],task["slot"],task["fingerprint"]))
         if message_id is not None:
             db.execute("INSERT OR REPLACE INTO bot_messages VALUES (?,?,?,?)",(message_id,task["date"],task["slot"],task["fingerprint"]))
 
-def callback_data(task):
-    return f"done:{task['date']}:{task['slot']}:{task['fingerprint']}"
+def callback_data(task, action="done"):
+    return f"{action}:{task['date']}:{task['slot']}:{task['fingerprint']}"
+
+def reminder_keyboard(task):
+    return {"inline_keyboard": [
+        [{"text": "✅ Confirm", "callback_data": callback_data(task)}],
+        [{"text": f"🕒 +{hours} horas", "callback_data": callback_data(task, action)}
+         for action, hours in SNOOZE_HOURS.items()],
+    ]}
 
 def message(task):
     names=[i["name"] for i in task["dish"]["ingredients"] if i["needs_defrost"]]
-    title="Cena" if task["slot"]=="dinner" else "Comida"
-    prefix="❄ Recordatorio" if task["last_sent"] else "❄ Descongelación"
-    text=f"{prefix} · {title} ({task['date']})\n{task['dish']['name']}\n"+"\n".join("• "+n for n in names)
+    day=date.fromisoformat(task["date"])
+    slot="cena" if task["slot"]=="dinner" else "comida"
+    text=f"❄️ Descongelar ❄️\n\n📅 {slot} {WEEKDAYS[day.weekday()]} {day:%d/%m}\n\n🍽️ {task['dish']['name']}\n\n"
+    text+="\n".join(f"❄️ {name}" for name in names)
     return text[:3900]
 
 def telegram(token,method,payload):
@@ -73,15 +95,27 @@ def telegram(token,method,payload):
     if not result.get("ok"): raise RuntimeError("Telegram API failure")
     return result["result"]
 
-def handle_update(update,chat,call):
+def handle_update(update,chat,call,now=None):
     callback=update.get("callback_query")
     if callback:
-        allowed=str(callback.get("message",{}).get("chat",{}).get("id"))==str(chat)
-        data=callback.get("data","").split(":")
-        ok=allowed and len(data)==4 and data[0]=="done" and confirm_task(*data[1:])
-        call("answerCallbackQuery",{"callback_query_id":callback["id"],"text":"Descongelación confirmada" if ok else "Aviso no válido"})
+        callback_message=callback.get("message", {})
+        allowed=str(callback_message.get("chat", {}).get("id"))==str(chat)
+        action, *task=callback.get("data", "").split(":")
+        ok=False
+        result="Aviso no válido"
+        if allowed and len(task)==3:
+            if action=="done":
+                ok=confirm_task(*task)
+                if ok:
+                    result="Descongelación confirmada"
+            elif action in SNOOZE_HOURS:
+                hours=SNOOZE_HOURS[action]
+                ok=snooze_task(*task,callback_message.get("message_id"),hours,now or datetime.now(UTC))
+                if ok:
+                    result=f"Aviso pospuesto {hours} horas"
+        call("answerCallbackQuery",{"callback_query_id":callback["id"],"text":result})
         if ok:
-            call("editMessageReplyMarkup",{"chat_id":chat,"message_id":callback["message"]["message_id"],"reply_markup":{"inline_keyboard":[]}})
+            call("editMessageReplyMarkup",{"chat_id":chat,"message_id":callback_message["message_id"],"reply_markup":{"inline_keyboard":[]}})
         return
     msg=update.get("message",{})
     if str(msg.get("chat",{}).get("id"))!=str(chat): return
@@ -92,7 +126,7 @@ def handle_update(update,chat,call):
         task=db.execute("SELECT date,slot,fingerprint FROM bot_messages WHERE message_id=?",(reply.get("message_id"),)).fetchone()
     if task and confirm_task(*task):
         call("sendMessage",{"chat_id":chat,"text":"✅ Descongelación confirmada"});return
-    call("sendMessage",{"chat_id":chat,"text":"Pulsa el botón «Confirmar» del aviso correspondiente."})
+    call("sendMessage",{"chat_id":chat,"text":"Pulsa el botón «Confirm» del aviso correspondiente."})
 
 def run():
     token,chat=os.getenv("TELEGRAM_BOT_TOKEN"),os.getenv("TELEGRAM_CHAT_ID")
@@ -107,7 +141,7 @@ def run():
         try:
             now=datetime.now(TZ)
             for task in pending(now,dinner_at,lunch_at):
-                sent=call("sendMessage",{"chat_id":chat,"text":message(task),"reply_markup":{"inline_keyboard":[[{"text":"✅ Confirmar descongelación","callback_data":callback_data(task)}]]}})
+                sent=call("sendMessage",{"chat_id":chat,"text":message(task),"reply_markup":reminder_keyboard(task)})
                 mark_sent(task,now,sent['message_id'])
             with connect() as db:
                 row=db.execute("SELECT value FROM bot_state WHERE key='offset'").fetchone()

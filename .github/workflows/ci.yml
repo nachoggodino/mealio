@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - run: docker network create caddy
       - run: docker compose up -d --build --wait --wait-timeout 120
       - run: |
           curl -fsS http://127.0.0.1:8000/health
