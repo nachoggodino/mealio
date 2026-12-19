@@ -83,7 +83,7 @@ def reminder_keyboard(task):
 def message(task):
     names=[i["name"] for i in task["dish"]["ingredients"] if i["needs_defrost"]]
     day=date.fromisoformat(task["date"])
-    slot="cena" if task["slot"]=="dinner" else "comida"
+    slot="CENA" if task["slot"]=="dinner" else "COMIDA"
     text=f"❄️ Descongelar ❄️\n\n📅 {slot} {WEEKDAYS[day.weekday()]} {day:%d/%m}\n\n🍽️ {task['dish']['name']}\n\n"
     text+="\n".join(f"❄️ {name}" for name in names)
     return text[:3900]

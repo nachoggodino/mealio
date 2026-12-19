@@ -82,8 +82,9 @@ def test_snooze_persists_and_resumes_hourly_retries(tmp_path, monkeypatch, hours
     assert not pending(due+timedelta(minutes=59), *schedule)
     assert len(pending(due+timedelta(hours=1), *schedule))==1
 
-def test_freezer_message_format():
-    task={"date": "2029-06-12", "slot": "dinner", "dish": {"name": "Arroz",
+@pytest.mark.parametrize(("slot", "label"), [("dinner", "CENA"), ("lunch", "COMIDA")])
+def test_freezer_message_format(slot, label):
+    task={"date": "2029-06-12", "slot": slot, "dish": {"name": "Arroz",
           "ingredients": [{"name": "Pollo", "needs_defrost": True},
                           {"name": "Arroz", "needs_defrost": False}]}}
-    assert message(task)=="❄️ Descongelar ❄️\n\n📅 cena martes 12/06\n\n🍽️ Arroz\n\n❄️ Pollo"
+    assert message(task)==f"❄️ Descongelar ❄️\n\n📅 {label} martes 12/06\n\n🍽️ Arroz\n\n❄️ Pollo"
