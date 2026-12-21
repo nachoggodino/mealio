@@ -20,8 +20,8 @@ La imagen base es multi-arquitectura. CI comprueba linux/arm64 por emulación; u
 ## Funcionalidad
 
 - Menú diario, semanal y tres semanas. La vista inicial depende de tamaño y orientación. Las semanas comienzan el lunes; los bloques son intervalos móviles de 21 días, no ciclos fijos anuales.
-- Catálogo de platos/eventos con una categoría opcional (carne, pescado, pollo o vegetariano), turno preferido e ingredientes marcados para descongelar.
-- Planes reutilizables de 14 o 42 asignaciones. Los platos pueden repetirse, el algoritmo respeta los turnos y los comodines, y optimiza las preferencias de día de la semana, fin de semana y primeros días del plan mediante asignación de coste mínimo; después reduce las repeticiones de forma heurística. Los planes pueden ser parciales e iniciar cualquier día. En modo sobrescribir se limpia todo el intervalo, incluidos huecos sin asignación.
+- Catálogo de platos/eventos con una categoría opcional (carne, pescado, pollo, pasta o vegetariano), turno preferido e ingredientes marcados para descongelar.
+- Planes reutilizables de 14 o 42 asignaciones. Los platos pueden repetirse, el algoritmo respeta los turnos y los comodines, y optimiza las preferencias de día de la semana, fin de semana y primeros días del plan mediante asignación de coste mínimo; después prioriza las fechas más tempranas y reduce las repeticiones de forma heurística. Los planes pueden ser parciales e iniciar cualquier día. En modo sobrescribir se limpia todo el intervalo, incluidos huecos sin asignación.
 - Las selecciones incompatibles se rechazan con un error. Se previsualiza antes de aplicar y se puede regenerar. El modo rellenar conserva exactamente los huecos ocupados, no redistribuye los platos descartados.
 - El modo mover permite tocar origen y destino, incluso huecos vacíos. Los cambios manuales no están limitados por el turno preferido.
 - No se permite eliminar platos referenciados por menús o planes. Primero hay que quitar esas referencias. Editar un plato cambia su presentación también en el histórico.
@@ -47,7 +47,7 @@ uvicorn app.main:app --reload
 
 Alpine 3.14.9 se descarga al preparar la imagen o el entorno local y se sirve desde /static/alpine.min.js. No se usa un CDN en tiempo de ejecución. La compilación inicial necesita Internet.
 
-API documentada en /docs. GET /api/menu?from=2026-12-07&to=2026-12-27, PUT /api/menu/{date}/{slot} (dish_id o null), POST /api/menu/swap, CRUD /api/dishes y /api/plans, POST /api/plans/generate, POST /api/plans/{id}/apply, GET /api/today y GET /health.
+API documentada en /docs. GET /api/menu?from=2026-12-07&to=2026-12-27, PUT /api/menu/{date}/{slot} (dish_ids con hasta dos IDs, o el antiguo dish_id o null), POST /api/menu/{date}/{slot}/dish (creación y asignación simultáneas), POST /api/menu/swap, CRUD /api/dishes y /api/plans, POST /api/plans/generate, POST /api/plans/{id}/apply, GET /api/today y GET /health.
 
 CI: pruebas unitarias del reparto y notificaciones, integración API/SQLite, sintaxis JS, Docker Compose con persistencia, smoke test de navegador en cuatro tamaños y build ARM64. Los tests del navegador usan Playwright Python exclusivamente en CI, no en la aplicación.
 
@@ -60,6 +60,8 @@ Para una copia consistente en frío, para el contenedor (docker compose stop), r
 El calendario conserva como máximo seis meses naturales anteriores y posteriores a hoy (Europe/Madrid). Se limpia al iniciar, cada hora y al consultar el menú; no admite nuevas asignaciones fuera de ese intervalo. La migración elimina la columna antigua de horas de descongelación; realiza un backup antes de actualizar una instalación existente. La demo conserva los datos en localStorage y no utiliza Telegram.
 
 Los platos archivados permanecen en el catálogo, calendario y plantillas existentes, pero no se ofrecen en los selectores y se omiten al generar un plan. Desarchivar recupera su disponibilidad. Editar y guardar un plan retira explícitamente sus referencias archivadas. Desliza horizontalmente para cambiar de periodo; el scroll vertical sigue disponible.
+
+Cada turno admite hasta dos platos o eventos distintos. Activa x2 en el selector; Crear nuevo permite crear y asignar un elemento directamente. Los planes conservan una asignación por turno. El bot agrupa los ingredientes que necesitan descongelación de ambos platos en un único aviso por turno.
 
 Los colores se derivan de la categoría seleccionada, no del nombre. Los eventos conservan su propio color y los platos sin categoría son neutros. La migración de las antiguas etiquetas intenta inferir una categoría una sola vez; revisa los platos migrados. Las etiquetas se eliminan del esquema.
 

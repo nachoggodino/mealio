@@ -350,3 +350,15 @@ button{touch-action:manipulation;user-select:none;-webkit-user-select:none}
  nav button span{display:none}
  nav button{min-width:35px}
 }
+
+/* Each entry retains its own category color in a shared slot. */
+.cell.multiple .cell-dish{background:var(--dish-bg);border-radius:4px;border-left:2px solid var(--dish-ink);padding:.2rem .3rem;display:block}
+.cell.multiple{gap:.2rem}
+.picker-double[aria-pressed=true]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.meal-picker .dialog-heading h2{flex:1}
+.picker-create{flex:none;justify-content:center;color:var(--primary)}
+@media(max-width:759px),(orientation:portrait){
+ .triweek .cell.multiple .cell-dish{width:100%;text-align:center;padding:.1rem}
+}
+.tone-chicken{--dish-bg:#f3dbe9;--dish-ink:#963e77}
+[data-theme=dark] .tone-chicken{--dish-bg:#4a2940;--dish-ink:#f2aad7}

@@ -20,6 +20,8 @@
     const cells=Array.from({length:days},(_,n)=>slots.map(slot=>({date:add(start,n),slot,n}))).flat();
     const rows=[...dishes,...Array(cells.length-dishes.length).fill(null)];
     const costs=rows.map(d=>cells.map(c=>{if(!d)return 0;if(!['any',c.slot].includes(d.default_slot))return 1000000;const r=d.rules||{},weekday=(date(c.date).getDay()+6)%7;return Number(!!r.weekdays?.length&&!r.weekdays.includes(weekday))+Number(!!r.weekend&&weekday<5)+Number(!!r.first_days&&c.n>=r.first_days)}));
+    const scale=days*2*(days-1)+1;
+    const placement=costs.map((row,r)=>row.map((c,j)=>c*scale+(rows[r]?cells[j].n:0)));
     function hungarian(cost){
       const n=cost.length,u=Array(n+1).fill(0),v=u.slice(),p=u.slice(),way=u.slice();
       for(let i=1;i<=n;i++){p[0]=i;let j0=0;const dist=Array(n+1).fill(Infinity),used=Array(n+1).fill(false);
@@ -30,18 +32,19 @@
         do{const j1=way[j0];p[j0]=p[j1];j0=j1}while(j0);
       }return p.slice(1).map(r=>r-1)
     }
-    function score(a){let rules=0,repetitions=0,previous=new Set(),current=new Set();a.forEach((r,j)=>{if(j%2===0){previous=current;current=new Set()}rules+=costs[r][j];if(rows[r]){const id=rows[r].id;repetitions+=Number(previous.has(id))+Number(current.has(id));current.add(id)}});return {rules,repetitions}}
+    function score(a){let rules=0,repetitions=0,previous=new Set(),current=new Set();a.forEach((r,j)=>{if(j%2===0){previous=current;current=new Set()}rules+=placement[r][j];if(rows[r]){const id=rows[r].id;repetitions+=Number(previous.has(id))+Number(current.has(id));current.add(id)}});return {rules,repetitions}}
     let best=null,quality=null;
     for(let n=0;n<24;n++){
-      const a=hungarian(costs.map(row=>row.map(c=>c*1000+Math.floor(Math.random()*20))));let q=score(a);
+      const a=hungarian(placement.map(row=>row.map(c=>c*1000+Math.floor(Math.random()*20))));let q=score(a);
       for(let k=0;k<100&&q.repetitions;k++){const x=Math.floor(Math.random()*a.length),y=Math.floor(Math.random()*a.length);[a[x],a[y]]=[a[y],a[x]];const next=score(a);if(next.rules===q.rules&&next.repetitions<=q.repetitions)q=next;else [a[x],a[y]]=[a[y],a[x]]}
       if(!quality||q.rules<quality.rules||q.rules===quality.rules&&q.repetitions<quality.repetitions){best=a;quality=q}if(!quality.repetitions)break
     }
-    if(quality.rules>=1000000)fail('No hay suficientes huecos compatibles');
-    return {items:best.flatMap((r,j)=>rows[r]?[{date:cells[j].date,slot:cells[j].slot,dish_id:rows[r].id}]:[]),repetitions:quality.repetitions,rule_violations:quality.rules};
+    if(quality.rules>=1000000*scale)fail('No hay suficientes huecos compatibles');
+    return {items:best.flatMap((r,j)=>rows[r]?[{date:cells[j].date,slot:cells[j].slot,dish_id:rows[r].id}]:[]),repetitions:quality.repetitions,rule_violations:best.reduce((sum,r,j)=>sum+costs[r][j],0)};
   }
   function legacyCategory(name,tags=[]){
     const text=[name,...tags].join(' ').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
+    if(/pasta|espagueti|macarron|tallarines|lasana|ravioli/.test(text))return 'pasta';
     if(/pescado|salmon|merluza|atun|bacalao|marisco|sardina|dorada|lubina/.test(text))return 'fish';
     if(/pollo/.test(text))return 'chicken';
     if(/carne|ternera|cerdo|albondiga|jamon|chorizo|cordero|bacon/.test(text))return 'meat';
@@ -70,12 +73,23 @@
   function windowCheck(a,b=a){if(a<monthShift(today(),-6)||b>monthShift(today(),6))fail('El calendario admite seis meses anteriores y posteriores a hoy')}
   function load(){const saved=localStorage.getItem(KEY);if(saved){const s=JSON.parse(saved);for(const d of s.dishes){d.archived=!!d.archived;if(!('category' in d))d.category=d.kind==='meal'?legacyCategory(d.name,d.tags||[]):null;delete d.tags;d.rules={weekdays:[],weekend:false,first_days:null,...d.rules};for(const i of d.ingredients)delete i.defrost_hours}const low=monthShift(today(),-6),high=monthShift(today(),6);s.menu=s.menu.filter(i=>i.date>=low&&i.date<=high);save(s);return s}const s=seed();save(s);return s}
   function save(s){localStorage.setItem(KEY,JSON.stringify(s))}
-  function setCell(s,day,slot,id){
+  function cellIds(s,day,slot){return s.menu.filter(x=>x.date===day&&x.slot===slot).map(x=>x.dish_id)}
+  function setCell(s,day,slot,ids){
     windowCheck(day);
     if(!slots.includes(slot))fail('Turno inválido');
-    if(id!==null)requireItem(s.dishes,id);
+    if(ids.length>2||new Set(ids).size!==ids.length)fail('Selecciona hasta dos platos distintos');
+    for(const id of ids)requireItem(s.dishes,id);
     s.menu=s.menu.filter(x=>x.date!==day||x.slot!==slot);
-    if(id!==null)s.menu.push({date:day,slot,dish_id:Number(id)});
+    for(const id of ids)s.menu.push({date:day,slot,dish_id:Number(id)});
+  }
+  function validateAssignment(s,day,slot,ids){
+    for(const id of ids)if(requireItem(s.dishes,id).archived&&!cellIds(s,day,slot).includes(id))fail('El plato está archivado');
+  }
+  function saveDish(s,body,id=null){
+    if(!body.name.trim())fail('Nombre vacío');
+    if(body.category!=null&&!['meat','fish','chicken','vegetarian','pasta'].includes(body.category))fail('Categoría inválida');
+    const result={...body,category:body.kind==='meal'?(body.category??null):null,archived:id!==null?!!requireItem(s.dishes,id).archived:false,id:id!==null?id:nextId(s.dishes),name:body.name.trim(),ingredients:body.kind==='meal'?body.ingredients.map((i,n)=>({...i,id:n+1})):[]};
+    s.dishes=s.dishes.filter(d=>d.id!==result.id);s.dishes.push(result);return result;
   }
   const sorted = items => [...items].sort((a,b)=>a.name.localeCompare(b.name,'es'));
   const tally = ids => JSON.stringify([...ids].sort((a,b)=>a-b));
@@ -90,11 +104,7 @@
         if(s.menu.some(x=>x.dish_id===+id)||s.plans.some(p=>p.dish_ids.includes(+id)))fail('El plato está en uso');
         s.dishes=s.dishes.filter(d=>d.id!==+id);result=null;
       }else{
-        if(!body.name.trim())fail('Nombre vacío');
-        if(method==='PUT')requireItem(s.dishes,id);
-        if(body.category!=null&&!['meat','fish','chicken','vegetarian'].includes(body.category))fail('Categoría inválida');
-        result={...body,category:body.kind==='meal'?(body.category??null):null,archived:method==='PUT'?!!requireItem(s.dishes,id).archived:false,id:method==='PUT'?+id:nextId(s.dishes),name:body.name.trim(),ingredients:body.kind==='meal'?body.ingredients.map((i,n)=>({...i,id:n+1})):[]};
-        s.dishes=s.dishes.filter(d=>d.id!==result.id);s.dishes.push(result);
+        result=saveDish(s,body,method==='PUT'?+id:null);
       }
     }else if(resource==='plans'){
       if(method==='GET')return sorted(s.plans);
@@ -107,7 +117,7 @@
         windowCheck(body.start,add(body.start,days-1));
         if(body.mode==='overwrite')s.menu=s.menu.filter(i=>i.date<body.start||i.date>add(body.start,days-1));
         let applied=0;
-        for(const i of body.items){if(body.mode==='fill'&&s.menu.some(x=>x.date===i.date&&x.slot===i.slot))continue;setCell(s,i.date,i.slot,i.dish_id);applied++}
+        for(const i of body.items){if(body.mode==='fill'&&s.menu.some(x=>x.date===i.date&&x.slot===i.slot))continue;setCell(s,i.date,i.slot,[i.dish_id]);applied++}
         result={applied};
       }else if(method==='DELETE'){requireItem(s.plans,id);s.plans=s.plans.filter(p=>p.id!==+id);result=null}
       else{
@@ -121,13 +131,21 @@
     }else if(resource==='menu'){
       if(method==='GET')return s.menu.filter(i=>i.date>=url.searchParams.get('from')&&i.date<=url.searchParams.get('to'));
       if(id==='swap'){
-        const a=body.source,b=body.target,find=c=>s.menu.find(i=>i.date===c.date&&i.slot===c.slot)?.dish_id??null;
+        const a=body.source,b=body.target,find=c=>cellIds(s,c.date,c.slot);
         const x=find(a),y=find(b);setCell(s,a.date,a.slot,y);setCell(s,b.date,b.slot,x);
+        result={ok:true};
+      }else if(parts[3]==='dish'&&method==='POST'){
+        const ids=body.dish_ids||[];
+        if(ids.length>1)fail('Selecciona hasta dos platos distintos');
+        validateAssignment(s,id,action,ids);
+        result=saveDish(s,body.dish);
+        setCell(s,id,action,[...ids,result.id]);
       }else{
-        if(body.dish_id!==null&&requireItem(s.dishes,body.dish_id).archived&&!s.menu.some(i=>i.date===id&&i.slot===action&&i.dish_id===body.dish_id))fail('El plato está archivado');
-        setCell(s,id,action,body.dish_id);
+        const ids=body.dish_ids??(body.dish_id==null?[]:[body.dish_id]);
+        validateAssignment(s,id,action,ids);
+        setCell(s,id,action,ids);
+        result={ok:true};
       }
-      result={ok:true};
     }else fail('Operación no disponible en la demo');
     save(s);return copy(result);
   };

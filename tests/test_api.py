@@ -80,8 +80,8 @@ def test_retention_prunes_existing_records(client):
     from app.db import connect
     a=dish(client,"A")
     with connect(True) as db:
-        db.execute("INSERT INTO menu VALUES ('2025-01-01','lunch',?)",(a,))
-        db.execute("INSERT INTO menu VALUES ('2028-01-01','lunch',?)",(a,))
+        db.execute("INSERT INTO menu(date,slot,dish_id) VALUES ('2025-01-01','lunch',?)",(a,))
+        db.execute("INSERT INTO menu(date,slot,dish_id) VALUES ('2028-01-01','lunch',?)",(a,))
     assert client.get("/api/menu?from=2025-01-01&to=2025-01-01").json()==[]
     with connect() as db: assert db.execute("SELECT count(*) FROM menu").fetchone()[0]==0
 
@@ -124,3 +124,44 @@ def test_category_migration(tmp_path,monkeypatch):
         assert [(r["id"],r["category"]) for r in db.execute("SELECT * FROM dishes ORDER BY id")]==[(1,"chicken"),(2,None)]
         assert "tags" not in {r["name"] for r in db.execute("PRAGMA table_info(dishes)")}
     init_db()
+
+def test_double_slot_and_create_assignment(client):
+    a=dish(client,"Primero")
+    b=client.post("/api/dishes",json={"name":"Evento","kind":"event"}).json()["id"]
+    url="/api/menu/2026-12-07/lunch"
+    query="/api/menu?from=2026-12-07&to=2026-12-07"
+    assert client.put(url,json={"dish_ids":[a,b]}).status_code==200
+    assert [r["dish_id"] for r in client.get(query).json()]==[a,b]
+    assert client.put(url,json={"dish_ids":[a,a]}).status_code==422
+    assert client.put(url,json={"dish_ids":[a,b,999]}).status_code==422
+    assert client.delete(f"/api/dishes/{b}").status_code==409
+    assert client.post("/api/menu/swap",json={"source":{"date":"2026-12-07","slot":"lunch"},
+        "target":{"date":"2026-12-07","slot":"dinner"}}).status_code==200
+    assert [(r["slot"],r["dish_id"]) for r in client.get(query).json()]==[("dinner",a),("dinner",b)]
+    created=client.post(url+"/dish",json={"dish":{"name":"Pasta","category":"pasta"},"dish_ids":[b]})
+    assert created.status_code==201
+    assert created.json()["category"]=="pasta"
+    assert [r["dish_id"] for r in client.get(query).json() if r["slot"]=="lunch"]==[b,created.json()["id"]]
+    assert client.put(url,json={"dish_ids":[]}).status_code==200
+    assert len(client.get(query).json())==2
+
+def test_upgrade_existing_database(tmp_path,monkeypatch):
+    from app.db import connect,init_db,SCHEMA
+    monkeypatch.setenv("MEALIO_DB",str(tmp_path/"existing.sqlite3"))
+    monkeypatch.setattr(database,"madrid_today",lambda:date(2026,12,4))
+    old=SCHEMA.replace(",'pasta'","").replace(", position INTEGER NOT NULL DEFAULT 0 CHECK(position IN (0,1)), PRIMARY KEY(date,slot,position), UNIQUE(date,slot,dish_id)",", PRIMARY KEY(date,slot)")
+    with connect(True) as db:
+        db.executescript(old)
+        db.execute("INSERT INTO dishes(id,name,kind,default_slot,category) VALUES (7,'Pollo','meal','any','chicken')")
+        db.execute("INSERT INTO dish_ingredients VALUES (8,7,'Pollo',1)")
+        db.execute("INSERT INTO plans VALUES (9,'Plan','week')")
+        db.execute("INSERT INTO plan_items VALUES (9,0,7)")
+        db.execute("INSERT INTO menu VALUES ('2026-12-07','lunch',7)")
+    init_db()
+    init_db()
+    with connect(True) as db:
+        assert tuple(db.execute("SELECT dish_id,position FROM menu").fetchone())==(7,0)
+        assert tuple(db.execute("SELECT id,dish_id FROM dish_ingredients").fetchone())==(8,7)
+        assert tuple(db.execute("SELECT plan_id,dish_id FROM plan_items").fetchone())==(9,7)
+        assert db.execute("PRAGMA foreign_key_check").fetchall()==[]
+        db.execute("UPDATE dishes SET category='pasta' WHERE id=7")

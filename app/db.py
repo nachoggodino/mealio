@@ -12,7 +12,7 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS dishes (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('meal','event')),
- default_slot TEXT NOT NULL CHECK(default_slot IN ('lunch','dinner','any')), category TEXT CHECK(category IN ('meat','fish','chicken','vegetarian')), rules TEXT NOT NULL DEFAULT '{}', archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
+ default_slot TEXT NOT NULL CHECK(default_slot IN ('lunch','dinner','any')), category TEXT CHECK(category IN ('meat','fish','chicken','vegetarian','pasta')), rules TEXT NOT NULL DEFAULT '{}', archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
 );
 CREATE TABLE IF NOT EXISTS dish_ingredients (
  id INTEGER PRIMARY KEY, dish_id INTEGER NOT NULL REFERENCES dishes(id) ON DELETE CASCADE,
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS plan_items (
 );
 CREATE TABLE IF NOT EXISTS menu (
  date TEXT NOT NULL, slot TEXT NOT NULL CHECK(slot IN ('lunch','dinner')),
- dish_id INTEGER NOT NULL REFERENCES dishes(id) ON DELETE RESTRICT, PRIMARY KEY(date,slot)
+ dish_id INTEGER NOT NULL REFERENCES dishes(id) ON DELETE RESTRICT, position INTEGER NOT NULL DEFAULT 0 CHECK(position IN (0,1)), PRIMARY KEY(date,slot,position), UNIQUE(date,slot,dish_id)
 );
 CREATE TABLE IF NOT EXISTS notifications (
  date TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(date,kind)
@@ -47,12 +47,12 @@ CREATE INDEX IF NOT EXISTS plan_dish ON plan_items(dish_id);
 """
 
 @contextmanager
-def connect(write=False):
+def connect(write=False, foreign_keys=True):
     path = Path(os.environ.get("MEALIO_DB", "data/mealio.sqlite3"))
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=10)
     db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("PRAGMA foreign_keys=" + ("ON" if foreign_keys else "OFF"))
     try:
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield db
@@ -64,14 +64,14 @@ def connect(write=False):
         db.close()
 
 def init_db():
-    with connect(True) as db:
+    with connect(True, foreign_keys=False) as db:
         db.executescript(SCHEMA)
         db.execute("BEGIN IMMEDIATE")
         if "rules" not in {r["name"] for r in db.execute("PRAGMA table_info(dishes)")}:
             db.execute("ALTER TABLE dishes ADD COLUMN rules TEXT NOT NULL DEFAULT '{}'")
         columns={r["name"] for r in db.execute("PRAGMA table_info(dishes)")}
         if "category" not in columns:
-            db.execute("ALTER TABLE dishes ADD COLUMN category TEXT CHECK(category IN ('meat','fish','chicken','vegetarian'))")
+            db.execute("ALTER TABLE dishes ADD COLUMN category TEXT CHECK(category IN ('meat','fish','chicken','vegetarian','pasta'))")
             if "tags" in columns:
                 for dish in db.execute("SELECT id,name,kind,tags FROM dishes").fetchall():
                     try:
@@ -88,6 +88,24 @@ def init_db():
             db.execute("ALTER TABLE dish_ingredients DROP COLUMN defrost_hours")
         if "snoozed_until" not in {r["name"] for r in db.execute("PRAGMA table_info(defrost_reminders)")}:
             db.execute("ALTER TABLE defrost_reminders ADD COLUMN snoozed_until TEXT")
+        # Rebuild the constrained tables atomically, retaining IDs and all references.
+        if "'pasta'" not in db.execute("SELECT sql FROM sqlite_master WHERE name='dishes'").fetchone()[0]:
+            db.execute(SCHEMA.split(";",1)[0].replace("IF NOT EXISTS dishes","dishes_new"))
+            db.execute("INSERT INTO dishes_new(id,name,kind,default_slot,category,rules,archived) SELECT id,name,kind,default_slot,category,rules,archived FROM dishes")
+            db.execute("DROP TABLE dishes")
+            db.execute("ALTER TABLE dishes_new RENAME TO dishes")
+        if "position" not in {r["name"] for r in db.execute("PRAGMA table_info(menu)")}:
+            db.execute("""CREATE TABLE menu_new (
+                date TEXT NOT NULL, slot TEXT NOT NULL CHECK(slot IN ('lunch','dinner')),
+                dish_id INTEGER NOT NULL REFERENCES dishes(id) ON DELETE RESTRICT,
+                position INTEGER NOT NULL DEFAULT 0 CHECK(position IN (0,1)),
+                PRIMARY KEY(date,slot,position), UNIQUE(date,slot,dish_id))""")
+            db.execute("INSERT INTO menu_new(date,slot,dish_id) SELECT date,slot,dish_id FROM menu")
+            db.execute("DROP TABLE menu")
+            db.execute("ALTER TABLE menu_new RENAME TO menu")
+            db.execute("CREATE INDEX menu_dish ON menu(dish_id)")
+        if db.execute("PRAGMA foreign_key_check").fetchone():
+            raise sqlite3.IntegrityError("Invalid references after migration")
         prune(db)
 
 def legacy_category(name, tags):
@@ -95,6 +113,7 @@ def legacy_category(name, tags):
     text=unicodedata.normalize("NFD"," ".join([name,*tags]).lower())
     text="".join(c for c in text if not unicodedata.combining(c))
     for category,pattern in (
+        ("pasta",r"pasta|espagueti|macarron|tallarines|lasana|ravioli"),
         ("fish",r"pescado|salmon|merluza|atun|bacalao|marisco|sardina|dorada|lubina"),
         ("chicken",r"pollo"),
         ("meat",r"carne|ternera|cerdo|albondiga|jamon|chorizo|cordero|bacon"),

@@ -43,12 +43,16 @@ def allocate(dishes,start,days,rng=None):
     hard=1000000
     costs=[[0 if d is None else hard if d["default_slot"] not in (slot,"any") else penalty(d,day,i)
             for day,slot,i in cells] for d in rows]
+    # Preferences first, then minimize the total day offset of occupied cells.
+    # The scale dominates the maximum possible offset sum.
+    scale=days*2*(days-1)+1
+    placement=[[c*scale+(i if d is not None else 0) for c,(_,_,i) in zip(row,cells)] for d,row in zip(rows,costs)]
     best=None; best_score=(float("inf"),float("inf"))
     for _ in range(24):
-        matrix=[[c*1000+rng.randrange(20) for c in row] for row in costs]
+        matrix=[[c*1000+rng.randrange(20) for c in row] for row in placement]
         assignment=hungarian(matrix)
         def score(a):
-            rules=sum(costs[r][j] for j,r in enumerate(a))
+            rules=sum(placement[r][j] for j,r in enumerate(a))
             rep=0; previous=set(); current=set()
             for j,r in enumerate(a):
                 if j%2==0: previous,current=current,set()
@@ -60,14 +64,14 @@ def allocate(dishes,start,days,rng=None):
         for _ in range(100):
             if value[1]==0: break
             a,b=rng.sample(range(len(cells)),2)
-            if costs[assignment[a]][b]+costs[assignment[b]][a]!=costs[assignment[a]][a]+costs[assignment[b]][b]: continue
+            if placement[assignment[a]][b]+placement[assignment[b]][a]!=placement[assignment[a]][a]+placement[assignment[b]][b]: continue
             assignment[a],assignment[b]=assignment[b],assignment[a]
             candidate=score(assignment)
             if candidate<=value: value=candidate
             else: assignment[a],assignment[b]=assignment[b],assignment[a]
         if value<best_score: best,best_score=assignment[:],value
         if best_score[1]==0: break
-    if best_score[0]>=hard: raise AllocationError("No hay suficientes huecos compatibles")
+    if best_score[0]>=hard*scale: raise AllocationError("No hay suficientes huecos compatibles")
     return {"items":[{"date":day.isoformat(),"slot":slot,"dish_id":rows[r]["id"]}
             for (day,slot,_),r in zip(cells,best) if rows[r] is not None],
-            "repetitions":best_score[1],"rule_violations":best_score[0]}
+            "repetitions":best_score[1],"rule_violations":sum(costs[r][j] for j,r in enumerate(best))}

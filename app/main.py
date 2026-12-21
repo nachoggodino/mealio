@@ -61,7 +61,7 @@ class Dish(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: Literal["meal", "event"] = "meal"
     default_slot: Literal["lunch", "dinner", "any"] = "any"
-    category: Literal["meat", "fish", "chicken", "vegetarian"] | None = None
+    category: Literal["meat", "fish", "chicken", "vegetarian", "pasta"] | None = None
     rules: Rules = Field(default_factory=Rules)
     ingredients: list[Ingredient] = Field(default_factory=list, max_length=100)
 
@@ -78,7 +78,23 @@ class Cell(BaseModel):
     slot: Slot
 
 class Assignment(BaseModel):
+    # Keep accepting the single-dish payload used by older clients.
     dish_id: int | None = None
+    dish_ids: list[int] | None = Field(default=None, max_length=2)
+
+    @field_validator("dish_ids")
+    @classmethod
+    def distinct_ids(cls, value):
+        if value is not None and len(value) != len(set(value)):
+            raise ValueError("Selecciona platos distintos")
+        return value
+
+    def ids(self):
+        return self.dish_ids if self.dish_ids is not None else ([] if self.dish_id is None else [self.dish_id])
+
+class CreateAssignment(BaseModel):
+    dish: Dish
+    dish_ids: list[int] = Field(default_factory=list, max_length=1)
 
 class MenuItem(Cell):
     dish_id: int
@@ -213,7 +229,7 @@ def preview(body: Generation):
         return generate(db,body.dish_ids,body.kind,body.start)
 
 def menu_rows(db, start, end):
-    return [dict(r) for r in db.execute("SELECT * FROM menu WHERE date BETWEEN ? AND ? ORDER BY date,slot DESC",
+    return [dict(r) for r in db.execute("SELECT date,slot,dish_id FROM menu WHERE date BETWEEN ? AND ? ORDER BY date,slot DESC,position",
                                       (start.isoformat(),end.isoformat()))]
 
 @app.get("/api/menu")
@@ -229,35 +245,49 @@ def validate_window(start, end):
     if start < low or end > high:
         raise HTTPException(422,"El calendario admite seis meses anteriores y posteriores a hoy")
 
-def set_cell(db, day, slot, dish_id):
-    if dish_id is None:
-        db.execute("DELETE FROM menu WHERE date=? AND slot=?",(day,slot))
-    else:
-        db.execute("INSERT INTO menu VALUES (?,?,?) ON CONFLICT(date,slot) DO UPDATE SET dish_id=excluded.dish_id",
-                   (day,slot,dish_id))
+def cell_ids(db, day, slot):
+    return [r[0] for r in db.execute("SELECT dish_id FROM menu WHERE date=? AND slot=? ORDER BY position",(day,slot))]
+
+def set_cell(db, day, slot, ids):
+    db.execute("DELETE FROM menu WHERE date=? AND slot=?",(day,slot))
+    db.executemany("INSERT INTO menu(date,slot,dish_id,position) VALUES (?,?,?,?)",
+                   [(day,slot,dish_id,position) for position,dish_id in enumerate(ids)])
+
+def validate_assignment(db, day, slot, ids):
+    catalog = dish_rows(db)
+    current = cell_ids(db,day,slot)
+    for id in ids:
+        if require(catalog,id)["archived"] and id not in current:
+            raise HTTPException(422,"El plato está archivado")
 
 @app.put("/api/menu/{day}/{slot}")
 def assign(day: date, slot: Slot, body: Assignment):
     validate_window(day,day)
     with connect(True) as db:
         prune(db)
-        if body.dish_id is not None:
-            dish=require(dish_rows(db),body.dish_id)
-            if dish["archived"]:
-                current=db.execute("SELECT dish_id FROM menu WHERE date=? AND slot=?",(day.isoformat(),slot)).fetchone()
-                if not current or current[0]!=body.dish_id:
-                    raise HTTPException(422,"El plato está archivado")
-        set_cell(db,day.isoformat(),slot,body.dish_id)
+        ids=body.ids()
+        validate_assignment(db,day.isoformat(),slot,ids)
+        set_cell(db,day.isoformat(),slot,ids)
     return {"ok": True}
+
+@app.post("/api/menu/{day}/{slot}/dish", status_code=201)
+def create_assignment(day: date, slot: Slot, body: CreateAssignment):
+    validate_window(day,day)
+    with connect(True) as db:
+        prune(db)
+        validate_assignment(db,day.isoformat(),slot,body.dish_ids)
+        dish=save_dish(db,body.dish)
+        set_cell(db,day.isoformat(),slot,[*body.dish_ids,dish["id"]])
+        return dish
 
 @app.post("/api/menu/swap")
 def swap(body: Swap):
     validate_window(min(body.source.date,body.target.date),max(body.source.date,body.target.date))
     a,b = [(c.date.isoformat(),c.slot) for c in (body.source,body.target)]
     with connect(True) as db:
-        rows = [db.execute("SELECT dish_id FROM menu WHERE date=? AND slot=?", c).fetchone() for c in (a,b)]
-        set_cell(db,*a,rows[1][0] if rows[1] else None)
-        set_cell(db,*b,rows[0][0] if rows[0] else None)
+        x,y = cell_ids(db,*a),cell_ids(db,*b)
+        set_cell(db,*a,y)
+        set_cell(db,*b,x)
     return {"ok": True}
 
 @app.post("/api/plans/{plan_id}/apply")
@@ -279,10 +309,11 @@ def apply(plan_id: int, body: Apply):
         count=0
         for i in body.items:
             if body.mode=="fill":
-                count += db.execute("INSERT INTO menu VALUES (?,?,?) ON CONFLICT(date,slot) DO NOTHING",
-                                    (i.date.isoformat(),i.slot,i.dish_id)).rowcount
+                if not cell_ids(db,i.date.isoformat(),i.slot):
+                    set_cell(db,i.date.isoformat(),i.slot,[i.dish_id])
+                    count+=1
             else:
-                set_cell(db,i.date.isoformat(),i.slot,i.dish_id)
+                set_cell(db,i.date.isoformat(),i.slot,[i.dish_id])
                 count+=1
         return {"applied":count}
 
