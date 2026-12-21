@@ -19,6 +19,10 @@ def fingerprint(item):
     payload=[item["dish_id"],item["dish"]["name"],sorted(i["name"] for i in item["dish"]["ingredients"] if i["needs_defrost"])]
     return hashlib.sha256(json.dumps(payload,ensure_ascii=False).encode()).hexdigest()[:16]
 
+def slot_fingerprint(items):
+    fps=[fingerprint(item) for item in items]
+    return fps[0] if len(fps)==1 else hashlib.sha256(":".join(sorted(fps)).encode()).hexdigest()[:16]
+
 def pending(now, dinner_at, lunch_at):
     """Prepare tasks for today's dinner and tomorrow's lunch; keep unconfirmed tasks."""
     now=now.astimezone(TZ); day=now.date()
@@ -28,27 +32,27 @@ def pending(now, dinner_at, lunch_at):
         data=today_data(db,day)
         for group,slot,at in (("today","dinner",dinner_at),("tomorrow","lunch",lunch_at)):
             if now.time()<at: continue
-            for item in data[group]:
-                if item["slot"]!=slot or not any(i["needs_defrost"] for i in item["dish"]["ingredients"]): continue
-                fp=fingerprint(item)
+            items=[item for item in data[group] if item["slot"]==slot and any(i["needs_defrost"] for i in item["dish"]["ingredients"])]
+            if items:
+                fp=slot_fingerprint(items)
                 db.execute("""INSERT INTO defrost_reminders(date,slot,fingerprint) VALUES (?,?,?)
                     ON CONFLICT(date,slot) DO UPDATE SET fingerprint=excluded.fingerprint,last_sent=NULL,confirmed=0,snoozed_until=NULL
-                    WHERE fingerprint!=excluded.fingerprint""",(item["date"],slot,fp))
+                    WHERE fingerprint!=excluded.fingerprint""",(items[0]["date"],slot,fp))
         # Stale tasks must not prompt for food that has been removed or replaced.
         rows=db.execute("SELECT * FROM defrost_reminders WHERE confirmed=0").fetchall()
         from .main import dish_rows
         catalog=dish_rows(db); due=[]
         for row in rows:
-            menu=db.execute("SELECT * FROM menu WHERE date=? AND slot=?",(row["date"],row["slot"])).fetchone()
-            item=dict(menu)|{"dish":catalog[menu["dish_id"]]} if menu else None
-            if not item or fingerprint(item)!=row["fingerprint"]:
+            menu=db.execute("SELECT * FROM menu WHERE date=? AND slot=? ORDER BY position",(row["date"],row["slot"])).fetchall()
+            items=[dict(m)|{"dish":catalog[m["dish_id"]]} for m in menu if any(i["needs_defrost"] for i in catalog[m["dish_id"]]["ingredients"])]
+            if not items or slot_fingerprint(items)!=row["fingerprint"]:
                 db.execute("DELETE FROM defrost_reminders WHERE date=? AND slot=?",(row["date"],row["slot"]))
                 continue
             if row["snoozed_until"] and now_utc < datetime.fromisoformat(row["snoozed_until"]):
                 continue
             if row["last_sent"] and now_utc - datetime.fromisoformat(row["last_sent"]) < timedelta(hours=1):
                 continue
-            due.append(dict(row)|{"dish":item["dish"]})
+            due.append(dict(row)|{"dish":items[0]["dish"],"dishes":[item["dish"] for item in items]})
         return due
 
 def confirm_task(day,slot,fp):
@@ -81,11 +85,11 @@ def reminder_keyboard(task):
     ]}
 
 def message(task):
-    names=[i["name"] for i in task["dish"]["ingredients"] if i["needs_defrost"]]
     day=date.fromisoformat(task["date"])
     slot="CENA" if task["slot"]=="dinner" else "COMIDA"
-    text=f"❄️ Descongelar ❄️\n\n📅 {slot} {WEEKDAYS[day.weekday()]} {day:%d/%m}\n\n🍽️ {task['dish']['name']}\n\n"
-    text+="\n".join(f"❄️ {name}" for name in names)
+    text=f"❄️ Descongelar ❄️\n\n📅 {slot} {WEEKDAYS[day.weekday()]} {day:%d/%m}\n\n"
+    dishes=task.get("dishes") or [task["dish"]]
+    text+="\n\n".join(f"🍽️ {dish['name']}\n\n"+"\n".join(f"❄️ {i['name']}" for i in dish["ingredients"] if i["needs_defrost"]) for dish in dishes)
     return text[:3900]
 
 def telegram(token,method,payload):

@@ -112,6 +112,23 @@ def main():
             page.get_by_role("button",name="Desarchivar "+name,exact=True).click()
             expect(page.get_by_role("button",name="Archivar "+name,exact=True)).to_be_visible()
             page.get_by_role("button",name="Menú",exact=True).click()
+            cell=page.locator(".calendar .cell").last
+            cell.click()
+            picker=page.locator(".meal-picker[open]")
+            picker.get_by_role("button",name="Seleccionar dos platos").click()
+            expect(picker.get_by_role("button",name="Seleccionar dos platos")).to_have_attribute("aria-pressed","true")
+            picker.get_by_role("button",name="Crear nuevo").click()
+            editor=page.locator('dialog[x-ref="dishDialog"][open]')
+            event_name="Evento "+name
+            editor.get_by_label("Nombre",exact=True).fill(event_name)
+            editor.get_by_text("Evento",exact=True).click()
+            editor.get_by_role("button",name="Guardar",exact=True).click()
+            expect(cell).to_have_attribute("title",name+" + "+event_name)
+            cell.click()
+            expect(picker.get_by_role("button",name="Seleccionar dos platos")).to_have_attribute("aria-pressed","true")
+            picker.get_by_role("button",name="Seleccionar dos platos").click()
+            picker.get_by_role("button",name="Guardar",exact=True).click()
+            expect(cell).to_have_attribute("title",name)
             previous=page.url
             page.locator(".calendar").dispatch_event("pointerdown",{"pointerId":1,"pointerType":"touch","isPrimary":True,"clientX":250,"clientY":200})
             page.locator(".calendar").dispatch_event("pointerup",{"pointerId":1,"pointerType":"touch","isPrimary":True,"clientX":100,"clientY":202})

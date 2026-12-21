@@ -40,3 +40,10 @@ def test_incomplete_non_monday_preferences():
     assert len(result["items"])==2 and result["rule_violations"]==0
     assert next(i for i in result["items"] if i["dish_id"]==1)["date"]=="2026-12-12"
     assert next(i for i in result["items"] if i["dish_id"]==2)["date"]=="2026-12-08"
+
+@pytest.mark.parametrize("days",[7,21])
+def test_partial_fills_earliest_compatible_days(days):
+    for seed in range(10):
+        result=allocate([dish(1,"lunch"),dish(2,"lunch"),dish(3),dish(4),dish(5)],START,days,random.Random(seed))
+        assert [i["date"] for i in result["items"]]==["2026-12-07"]*2+["2026-12-08"]*2+["2026-12-09"]
+        assert result["rule_violations"]==0
